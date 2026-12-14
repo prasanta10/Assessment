@@ -94,6 +94,7 @@ class Settings:
     vision_px_per_token: int = 32  # Qwen3-VL/3.5/3.6: 16 px patches, 2x2 merge (Qwen2.5-VL: 28)
     image_jpeg_quality: int = 82
     max_images_per_turn: int = 2
+    turn_visual_window_s: float = 6.0  # keyframes from this long before speech onset count as "this turn"
     history_image_turns: int = 1  # past turns whose images stay in the prompt
     keyframe_change_threshold: float = 0.33  # shift-aligned z-MAD vs last keyframe (same p95 ~0.2, new scene p5 ~0.38)
     keyframe_hash_threshold: int = 18  # dHash Hamming distance /64 (same scene p95 13, new scene p5 20)

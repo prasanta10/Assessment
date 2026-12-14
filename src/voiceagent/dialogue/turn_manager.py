@@ -141,7 +141,7 @@ class TurnManager:
             return []
         view = await self.vision.current_view()
         hist = self.conv.history_image_ids()
-        since = max(self.last_turn_end_t, self.utt_onset - 4.0)
+        since = max(self.last_turn_end_t, self.utt_onset - self.cfg.turn_visual_window_s)
         earlier = [k for k in self.vision.keyframes_since(since) if view is None or k.id != view.id]
         earlier = [k for k in earlier if view is None or self.vision.distinct(k, [view])]
         budget = self.cfg.max_images_per_turn - (1 if view else 0)
@@ -237,7 +237,7 @@ class TurnManager:
         self.utt_onset = ev.onset_t
         self.utt_timeline = ""
         self.audio.set_endpoint_ms(self.cfg.endpoint_silence_ms)
-        self._spawn(self._prepare_context(ev.utterance, before_t=max(self.last_turn_end_t, ev.onset_t - 4.0)))
+        self._spawn(self._prepare_context(ev.utterance, before_t=max(self.last_turn_end_t, ev.onset_t - self.cfg.turn_visual_window_s)))
 
     def _on_pause(self, ev: SpeechPaused) -> None:
         if self.utt is None:

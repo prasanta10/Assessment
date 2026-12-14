@@ -1,0 +1,30 @@
+[
+  {
+    "user": "What color is the circle?",
+    "asr": "What color is the circle?",
+    "agent": "The circle is red.",
+    "interrupted": false,
+    "ttfab_ms": 392.6
+  },
+  {
+    "user": "Can you read this sign for me?",
+    "asr": "Can you read this sign for me?",
+    "agent": "The sign says \"Open 24 hours\".",
+    "interrupted": false,
+    "ttfab_ms": 513.1
+  },
+  {
+    "user": "What animal is this? Describe it in detail.",
+    "asr": "What animal is this? Describe it in detail.",
+    "agent": "This is a tabby cat. It has green eyes, brown and black stripes, and a pink nose.",
+    "interrupted": true,
+    "ttfab_ms": 427.5
+  },
+  {
+    "user": "Stop. What did I show you before the cat?",
+    "asr": "What did I show you before the caft?",
+    "agent": "You showed me a sign that said \"Open 24 hours\".",
+    "interrupted": false,
+    "ttfab_ms": 423.1
+  }
+]

@@ -105,6 +105,16 @@ class VisionPipeline:
         self.last_frame_t = 0.0
         self._view: VisualItem | None = None
         self._lock = asyncio.Lock()  # filter state is touched by run() and current_view()
+        self.epoch = 0  # bumped by reset(): results computed for an older epoch are discarded
+
+    def reset(self) -> None:
+        """Forget all visual state (keyframes, current keyframe reference, cached view, queued frames)."""
+        self.epoch += 1
+        self.keyframes.clear()
+        self._view = None
+        self.filter = FrameFilter(self.th, self.cfg.motion_threshold, self.cfg.stable_frames, self.cfg.keyframe_refresh_s)
+        while not self.in_q.empty():
+            self.in_q.get_nowait()
 
     def submit(self, t: float, jpeg: bytes) -> None:
         """Latest-frame-wins queue: when analysis lags, old frames are dropped, never audio."""
@@ -122,6 +132,7 @@ class VisionPipeline:
         loop = asyncio.get_running_loop()
         while True:
             t, jpeg = await self.in_q.get()
+            epoch = self.epoch
             c0 = time.perf_counter()
             try:
                 a = await loop.run_in_executor(self.executor, analyze, jpeg, t)
@@ -130,11 +141,15 @@ class VisionPipeline:
                 continue
             self.stats.analyze_ms += (time.perf_counter() - c0) * 1000
             self.stats.frames_analyzed += 1
+            if epoch != self.epoch:
+                continue  # reset while this frame was being analysed
             self.last_frame_t = t
             async with self._lock:
                 kf = self.filter.step(a)
             if kf is not None:
                 item = await self._prepare(kf, "keyframe")
+                if epoch != self.epoch:
+                    continue  # reset while the keyframe was being encoded
                 self.keyframes.append(item)
                 self.stats.keyframes += 1
                 self.bus.publish(Keyframe(kf_id=item.id, change=kf.change, sharpness=kf.sharpness, thumb=item.thumb_b64))
@@ -164,12 +179,15 @@ class VisionPipeline:
             a = self.filter.best_recent()
         if a is None:
             return None
+        epoch = self.epoch
         for cand in [self._view, *reversed(self.keyframes)]:
             if cand is not None and self._same(a, cand):
                 self.stats.view_reuse += 1
                 return cand
-        self._view = await self._prepare(a, "view")
-        return self._view
+        view = await self._prepare(a, "view")
+        if epoch == self.epoch:
+            self._view = view
+        return view
 
     def keyframes_since(self, t: float) -> list[VisualItem]:
         return [k for k in self.keyframes if k.t >= t]

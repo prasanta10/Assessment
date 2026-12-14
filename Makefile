@@ -23,7 +23,7 @@ test: ## unit + integration + backend tests
 	$(UV) run pytest -q
 
 browser-test: ## headless-Chrome check of the web client (CHROME="flatpak run com.google.Chrome" on Flatpak)
-	$(UV) run python scripts/browser_e2e.py --chrome "$(CHROME)"
+	$(UV) run python scripts/browser_e2e.py --chrome "$(CHROME)" $(ARGS)
 
 bench-vad: ## Phase 1: VAD precision / endpointing (offline)
 	$(UV) run python bench/bench_vad.py

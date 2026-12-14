@@ -200,7 +200,7 @@ async def run_session(ws, res: Resources, hello: dict) -> None:
             elif kind == "reset":
                 state.conv.reset()
                 if vision is not None:
-                    vision.keyframes.clear()
+                    vision.reset()
                 out.send_json({"type": "reset_ok"})
             elif kind == "stats":
                 out.send_json({"type": "stats", **live_stats(), "summary": res.store.summary()})

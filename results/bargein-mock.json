@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-11 15:53:34",
+  "generated": "2026-12-14 22:51:03",
   "machine": {
     "cpu": "AMD Ryzen 5 5500U with Radeon Graphics",
     "cores": 12,
@@ -16,125 +16,245 @@
     "sample_rate": 22050,
     "sessions": 0
   },
-  "runs": 8,
-  "interrupted": 8,
+  "runs": 20,
+  "interrupted": 20,
   "late_packets_total": 0,
   "client_onset_to_interrupt_ms": {
-    "n": 8,
-    "mean": 55.02,
-    "p50": 71.44,
-    "p90": 74.03,
-    "p95": 75.55,
-    "min": 11.83,
-    "max": 77.07
+    "n": 20,
+    "mean": 65.61,
+    "p50": 72.31,
+    "p90": 72.92,
+    "p95": 73.07,
+    "min": 18.56,
+    "max": 75.07
   },
   "server_detect_to_cancelled_ms": {
-    "n": 12,
-    "mean": 1.82,
-    "p50": 1.39,
-    "p90": 4.9,
-    "p95": 5.13,
-    "min": 0.08,
-    "max": 5.13
+    "n": 29,
+    "mean": 1.48,
+    "p50": 0.31,
+    "p90": 2.02,
+    "p95": 9.5,
+    "min": 0.1,
+    "max": 14.48
   },
   "server_detect_to_interrupt_queued_ms": {
-    "n": 8,
-    "mean": 0.39,
-    "p50": 0.12,
-    "p90": 1.06,
-    "p95": 1.37,
-    "min": 0.07,
-    "max": 1.69
+    "n": 20,
+    "mean": 0.49,
+    "p50": 0.13,
+    "p90": 0.19,
+    "p95": 0.59,
+    "min": 0.08,
+    "max": 7.47
   },
   "server_speech_onset_to_detect_ms": {
-    "n": 8,
-    "mean": 58.59,
-    "p50": 63.97,
-    "p90": 64.86,
-    "p95": 64.98,
-    "min": 34.23,
-    "max": 65.11
+    "n": 20,
+    "mean": 62.81,
+    "p50": 64.7,
+    "p90": 65.68,
+    "p95": 66.07,
+    "min": 33.31,
+    "max": 67.76
   },
   "records": [
     {
       "run": 0,
       "interrupt_after_first_audio_s": 2.16,
       "interruption": "Stop.",
-      "next_turn_transcript": "Stuff.",
-      "onset_to_interrupt_msg_ms": 72.73,
+      "next_turn_transcript": "Sir.",
+      "onset_to_interrupt_msg_ms": 72.44,
       "late_packets": 0,
-      "heard_s": 2.45,
-      "audio_received_s": 10.1
+      "heard_s": 2.48,
+      "audio_received_s": 10.36
     },
     {
       "run": 1,
       "interrupt_after_first_audio_s": 1.97,
       "interruption": "Wait, stop there.",
-      "next_turn_transcript": "Wait, stop there.",
-      "onset_to_interrupt_msg_ms": 71.89,
+      "next_turn_transcript": "Wave stuff there",
+      "onset_to_interrupt_msg_ms": 72.05,
       "late_packets": 0,
-      "heard_s": 2.26,
-      "audio_received_s": 9.9
+      "heard_s": 2.28,
+      "audio_received_s": 9.81
     },
     {
       "run": 2,
       "interrupt_after_first_audio_s": 1.23,
       "interruption": "Hold on, what color is it?",
       "next_turn_transcript": "Hold on, what color is it?",
-      "onset_to_interrupt_msg_ms": 11.83,
+      "onset_to_interrupt_msg_ms": 27.53,
       "late_packets": 0,
-      "heard_s": 1.62,
-      "audio_received_s": 8.44
+      "heard_s": 1.55,
+      "audio_received_s": 2.76
     },
     {
       "run": 3,
       "interrupt_after_first_audio_s": 0.87,
       "interruption": "Okay, thanks, that's enough.",
-      "next_turn_transcript": "Okay, thanks. that's enough.",
-      "onset_to_interrupt_msg_ms": 77.07,
+      "next_turn_transcript": "Okay, thanks, that's enough.",
+      "onset_to_interrupt_msg_ms": 70.68,
       "late_packets": 0,
       "heard_s": 1.18,
-      "audio_received_s": 3.02
+      "audio_received_s": 2.93
     },
     {
       "run": 4,
       "interrupt_after_first_audio_s": 1.42,
       "interruption": "Sorry, quick question.",
       "next_turn_transcript": "Sorry, quick question.",
-      "onset_to_interrupt_msg_ms": 70.98,
+      "onset_to_interrupt_msg_ms": 72.74,
       "late_packets": 0,
-      "heard_s": 1.74,
-      "audio_received_s": 10.22
+      "heard_s": 1.73,
+      "audio_received_s": 10.18
     },
     {
       "run": 5,
       "interrupt_after_first_audio_s": 1.19,
       "interruption": "No, no, the other one.",
       "next_turn_transcript": "No, no, the other one.",
-      "onset_to_interrupt_msg_ms": 23.52,
+      "onset_to_interrupt_msg_ms": 18.56,
       "late_packets": 0,
-      "heard_s": 1.51,
-      "audio_received_s": 2.83
+      "heard_s": 1.59,
+      "audio_received_s": 2.9
     },
     {
       "run": 6,
       "interrupt_after_first_audio_s": 2.02,
       "interruption": "Stop.",
-      "next_turn_transcript": "Sir,",
-      "onset_to_interrupt_msg_ms": 72.66,
+      "next_turn_transcript": "Sir, sir.",
+      "onset_to_interrupt_msg_ms": 72.17,
       "late_packets": 0,
-      "heard_s": 2.32,
-      "audio_received_s": 10.09
+      "heard_s": 2.34,
+      "audio_received_s": 10.33
     },
     {
       "run": 7,
       "interrupt_after_first_audio_s": 0.97,
       "interruption": "Wait, stop there.",
       "next_turn_transcript": "Wait, stop there.",
-      "onset_to_interrupt_msg_ms": 39.45,
+      "onset_to_interrupt_msg_ms": 72.66,
       "late_packets": 0,
-      "heard_s": 1.23,
-      "audio_received_s": 2.89
+      "heard_s": 1.29,
+      "audio_received_s": 3.11
+    },
+    {
+      "run": 8,
+      "interrupt_after_first_audio_s": 1.35,
+      "interruption": "Hold on, what color is it?",
+      "next_turn_transcript": "Hold on, what color is it?",
+      "onset_to_interrupt_msg_ms": 72.83,
+      "late_packets": 0,
+      "heard_s": 1.66,
+      "audio_received_s": 8.28
+    },
+    {
+      "run": 9,
+      "interrupt_after_first_audio_s": 1.58,
+      "interruption": "Okay, thanks, that's enough.",
+      "next_turn_transcript": "Okay, thanks. that's enough.",
+      "onset_to_interrupt_msg_ms": 64.75,
+      "late_packets": 0,
+      "heard_s": 1.88,
+      "audio_received_s": 8.19
+    },
+    {
+      "run": 10,
+      "interrupt_after_first_audio_s": 2.3,
+      "interruption": "Sorry, quick question.",
+      "next_turn_transcript": "Sorry, quick question.",
+      "onset_to_interrupt_msg_ms": 72.48,
+      "late_packets": 0,
+      "heard_s": 2.61,
+      "audio_received_s": 10.12
+    },
+    {
+      "run": 11,
+      "interrupt_after_first_audio_s": 1.41,
+      "interruption": "No, no, the other one.",
+      "next_turn_transcript": "No, no, the other one.",
+      "onset_to_interrupt_msg_ms": 71.91,
+      "late_packets": 0,
+      "heard_s": 1.72,
+      "audio_received_s": 7.96
+    },
+    {
+      "run": 12,
+      "interrupt_after_first_audio_s": 0.92,
+      "interruption": "Stop.",
+      "next_turn_transcript": "Star.",
+      "onset_to_interrupt_msg_ms": 72.92,
+      "late_packets": 0,
+      "heard_s": 1.24,
+      "audio_received_s": 2.93
+    },
+    {
+      "run": 13,
+      "interrupt_after_first_audio_s": 1.96,
+      "interruption": "Wait, stop there.",
+      "next_turn_transcript": "Wait, stop there.",
+      "onset_to_interrupt_msg_ms": 72.0,
+      "late_packets": 0,
+      "heard_s": 2.26,
+      "audio_received_s": 10.29
+    },
+    {
+      "run": 14,
+      "interrupt_after_first_audio_s": 1.66,
+      "interruption": "Hold on, what color is it?",
+      "next_turn_transcript": "Hold on, what color is it?",
+      "onset_to_interrupt_msg_ms": 72.45,
+      "late_packets": 0,
+      "heard_s": 1.98,
+      "audio_received_s": 10.33
+    },
+    {
+      "run": 15,
+      "interrupt_after_first_audio_s": 0.85,
+      "interruption": "Okay, thanks, that's enough.",
+      "next_turn_transcript": "Okay, thanks, that's enough.",
+      "onset_to_interrupt_msg_ms": 75.07,
+      "late_packets": 0,
+      "heard_s": 1.16,
+      "audio_received_s": 3.19
+    },
+    {
+      "run": 16,
+      "interrupt_after_first_audio_s": 2.3,
+      "interruption": "Sorry, quick question.",
+      "next_turn_transcript": "Sorry, quick question.",
+      "onset_to_interrupt_msg_ms": 72.9,
+      "late_packets": 0,
+      "heard_s": 2.6,
+      "audio_received_s": 10.03
+    },
+    {
+      "run": 17,
+      "interrupt_after_first_audio_s": 2.46,
+      "interruption": "No, no, the other one.",
+      "next_turn_transcript": "No, no, the other one.",
+      "onset_to_interrupt_msg_ms": 72.96,
+      "late_packets": 0,
+      "heard_s": 2.77,
+      "audio_received_s": 10.37
+    },
+    {
+      "run": 18,
+      "interrupt_after_first_audio_s": 2.08,
+      "interruption": "Stop.",
+      "next_turn_transcript": "Stuff.",
+      "onset_to_interrupt_msg_ms": 71.89,
+      "late_packets": 0,
+      "heard_s": 2.38,
+      "audio_received_s": 10.12
+    },
+    {
+      "run": 19,
+      "interrupt_after_first_audio_s": 2.28,
+      "interruption": "Wait, stop there.",
+      "next_turn_transcript": "Wait, stop there.",
+      "onset_to_interrupt_msg_ms": 41.19,
+      "late_packets": 0,
+      "heard_s": 2.57,
+      "audio_received_s": 10.22
     }
   ]
 }

@@ -4,16 +4,26 @@
 #
 #   MODEL=Qwen/Qwen3.6-35B-A3B-FP8 ./serve.sh          # default: MoE, ~3B active params, FP8
 #   MODEL=Qwen/Qwen3-VL-8B-Instruct ./serve.sh         # lighter alternative (no thinking mode)
+#   HOST=127.0.0.1 GPU_UTIL=0.62 ./serve.sh            # shared GPU: localhost only (reach it via ssh -L)
 #
 # Requires vllm >= 0.19 (Qwen3.6) on CUDA 12.8+ (Blackwell). Or use the Docker variant below.
 set -euo pipefail
+# JIT kernels (FlashInfer, DeepGEMM) need a recent nvcc; prefer the newest toolkit installed
+if [[ -z "${CUDA_HOME:-}" ]]; then
+  for d in $(ls -d /usr/local/cuda-1[2-9]* 2>/dev/null | sort -rV); do
+    if [[ -x "$d/bin/nvcc" ]]; then CUDA_HOME="$d"; break; fi
+  done
+  [[ -n "${CUDA_HOME:-}" ]] && export CUDA_HOME PATH="$CUDA_HOME/bin:$PATH"
+fi
 MODEL="${MODEL:-Qwen/Qwen3.6-35B-A3B-FP8}"
 PORT="${PORT:-8000}"
+HOST="${HOST:-0.0.0.0}"
 ARGS=(
-  --host 0.0.0.0 --port "$PORT"
+  --host "$HOST" --port "$PORT"
   --max-model-len "${MAX_MODEL_LEN:-32768}"      # a voice session never needs 262k tokens
   --gpu-memory-utilization "${GPU_UTIL:-0.88}"
   --enable-prefix-caching                        # reuse KV of system prompt + history + images
+  --enable-prompt-tokens-details                 # report cached prompt tokens (benchmarks show hits)
   --limit-mm-per-prompt '{"image": 4, "video": 0}'
   --mm-processor-cache-gb 4                      # reuse vision-encoder outputs for repeated images
   --max-num-seqs 16

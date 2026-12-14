@@ -6,19 +6,25 @@ WebSocket. Speech is endpointed by a neural VAD, transcribed on the CPU, and ans
 vision-language model. The reply is synthesised and streamed back clause by clause, and it can be
 interrupted mid-sentence.
 
-| Target | Result | How |
+| Target | Result (real VLM) | How |
 |---|---|---|
-| Time-to-first-audio-byte < 500 ms after the user stops talking | see [docs/RESULTS.md](docs/RESULTS.md) | speculative turn start, gated audio, first-clause TTS, KV-cache pre-warming |
-| Barge-in cancels generation **and** playback < 150 ms | ~1.4 ms server cancel, ~71 ms from first syllable to playback stop | priority control lane, turn-tagged audio, worklet flush |
-| Visual context without overloading the context window | ~2 % of frames reach the model, 100 % scene recall | change + settle + sharpest-frame keyframing, perceptual dedup |
+| Time-to-first-audio-byte < 500 ms after the user stops talking | **p50 426 ms, p95 499 ms**; 94.9 % of 39 turns under 500 ms | speculative turn start, gated audio, first-clause TTS, KV-cache pre-warming |
+| Visual-verbal accuracy | **100 %** (39/39, incl. "what did I show you before?") | keyframe memory + current view, perceptual dedup |
+| Barge-in cancels generation **and** playback < 150 ms | **0.15 ms** server cancel; **72 ms** from the first syllable to "stop playback"; 0 late packets | priority control lane, turn-tagged audio, worklet flush |
+| VAD precision | 100 % turn recall, 0 false alarms down to 5 dB SNR | Silero + hysteresis + semantic endpointing |
+| Visual context without overloading the context window | **2.6 %** of frames reach the model, 100 % scene recall, 38× fewer tokens | change + settle + sharpest-frame keyframing |
+
+All numbers and their methodology are in [docs/RESULTS.md](docs/RESULTS.md); the simulated session is in
+[docs/demo-simulation.mp4](docs/demo-simulation.mp4).
 
 The full write-up (design, trade-offs, measurements) is in **[REPORT.md](REPORT.md)**.
 
 > **Hardware disclosure.** The agent (VAD, ASR, TTS, vision filtering, transport) runs on a laptop CPU
-> (AMD Ryzen 5 5500U, no GPU). The benchmarked VLM was **self-hosted on a separate machine with an NVIDIA
-> Blackwell GPU (94 GB) via vLLM** and reached over the network. You do not need that machine: point the
-> agent at any OpenAI-compatible endpoint or Claude with **your own API key**, or use the offline mock
-> backend. Latency depends on where the model runs.
+> (AMD Ryzen 5 5500U, no GPU). The benchmarked VLM, `Qwen3-VL-8B-Instruct-FP8`, was **self-hosted with
+> vLLM on a separate workstation with an NVIDIA RTX PRO 6000 Blackwell GPU (96 GB)**. That GPU was shared
+> with another user's jobs at 100 % utilization, so the published latencies include that contention.
+> You do not need that machine: point the agent at any OpenAI-compatible endpoint or Claude with **your
+> own API key**, or use the offline mock backend. Latency depends on where the model runs.
 
 ---
 
@@ -81,13 +87,25 @@ No GPU and no key? `make run-mock` runs the whole pipeline with a deterministic 
 
 | Backend | `.env` | Notes |
 |---|---|---|
-| **Self-hosted vLLM** (used for the benchmarks) | `VA_LLM_BASE_URL=http://gpu-host:8000/v1`, `VA_LLM_MODEL=Qwen/Qwen3.6-35B-A3B-FP8` | start the server with [`deploy/vllm/serve.sh`](deploy/vllm/serve.sh); thinking disabled per request; prefix caching + KV pre-warming |
+| **Self-hosted vLLM** (used for the benchmarks) | `VA_LLM_BASE_URL=http://gpu-host:8000/v1`, `VA_LLM_MODEL=Qwen/Qwen3-VL-8B-Instruct-FP8` (or `Qwen/Qwen3.6-35B-A3B-FP8` on a dedicated GPU) | start the server with [`deploy/vllm/serve.sh`](deploy/vllm/serve.sh); prefix caching + KV pre-warming; for Qwen3.5/3.6 add the `enable_thinking: false` extra body from `.env.example` |
 | Google Gemini | OpenAI-compatible endpoint + `GEMINI_API_KEY` | free tier |
 | Groq / OpenAI / OpenRouter / Ollama | OpenAI-compatible endpoint + key | any vision chat model |
 | Anthropic Claude | `VA_LLM_BACKEND=anthropic` + `ANTHROPIC_API_KEY` | official SDK; default `claude-opus-5-5` at `effort: low` with server-side refusal fallback; `VA_ANTHROPIC_MODEL=claude-haiku-5-5` for lower latency |
 
 All presets are in [`.env.example`](.env.example); every knob is documented in
 [`src/voiceagent/config.py`](src/voiceagent/config.py) (`VA_<FIELD>` env vars).
+
+### Demo videos
+
+* **Simulation:** [`docs/demo-simulation.mp4`](docs/demo-simulation.mp4) (30 s) is rendered by `make demo-video`
+  from a scripted session against the real VLM. It shows a camera that pans between scenes, three spoken
+  questions, a barge-in on a long answer, and a follow-up answered from keyframe memory. Every number on
+  screen was measured by the client during that session.
+* **Live:** run `make run`, open http://localhost:8080 in Chrome, press **Start**, and record the screen
+  (GNOME: Ctrl+Shift+Alt+R; OBS works too). Suggested script: hold up an object and ask what it is; show some
+  text and ask what it says; ask for a detailed description and interrupt it mid-sentence; then ask "what did
+  I show you before this?". The right-hand panel shows TTFAB, VLM and TTS latency per turn, and the
+  barge-in cancel time.
 
 ### Docker
 
@@ -99,8 +117,8 @@ docker compose --profile gpu up --build   # agent + vLLM on the same NVIDIA host
 ## Tests and benchmarks
 
 ```bash
-make test           # 25 tests: units, real-model WebSocket end-to-end, barge-in, reconnect, fake VLM servers
-make browser-test   # headless Chrome with fake mic/camera drives the real web client
+make test           # 26 tests: units, real-model WebSocket end-to-end, barge-in, reconnect, fake VLM servers
+make browser-test   # headless Chrome with fake mic/camera drives the real web client (add ARGS=--bargein)
                     # (Flatpak Chrome: make browser-test CHROME="flatpak run com.google.Chrome")
 make bench-vad      # Phase 1: frame/turn precision & recall vs SNR, endpoint latency (offline)
 make bench-vision   # Phase 2: frames forwarded / tokens vs scene recall, 4 policies (offline)

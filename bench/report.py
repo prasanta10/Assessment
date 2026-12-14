@@ -69,13 +69,17 @@ def section_ttfab(d):
             for k, label in keys if s.get(k)]
     acc = ", ".join(f"{k} {v['correct']}/{v['n']}" for k, v in d["accuracy"].items())
     a = d["agent"]
+    mock = a["llm"] == "mock"
     return (f"## Phase 3: pipelined TTFAB and visual-verbal accuracy ({d['label']})\n\n"
             f"VLM `{a['llm']}:{a['model']}`, ASR `{a['asr']}`, TTS `{a['tts']}`; {d['turns']} turns "
             f"({d['repeat']} repetitions of {len(set(r['case'] for r in d['records']))} cases, 2 user voices), "
             f"{d['failed_turns']} failed.\n\n"
             + table(rows, ["metric (ms unless noted)", "p50", "p90", "p95", "mean", "min", "max", "n"])
             + f"\n\n- TTFAB < 500 ms in **{100 * d['ttfab_under_500ms']:.1f}%** of turns"
-              f"\n- visual-verbal accuracy **{100 * d['accuracy_overall']:.1f}%** ({acc})"
+              + ("\n- accuracy: not applicable (the offline mock only reports the dominant colour; it exists to "
+                 "reproduce the pipeline latency without a GPU, with a fixed ~120 ms first-token time)" if mock else
+                 f"\n- visual-verbal accuracy **{100 * d['accuracy_overall']:.1f}%** ({acc})")
+            + 
               f"\n- ASR word error rate on the questions {100 * d['asr_wer']:.1f}%"
               f"\n- turns answered from a speculative start: {100 * d['speculative_rate']:.0f}%"
               f"\n- WebSocket RTT under load p50 {d['ws_rtt_ms']['p50']} ms")
@@ -103,9 +107,10 @@ def main():
         parts.append(section_vad(d))
     if (d := load("vision")):
         parts.append(section_vision(d))
-    for p in sorted(RESULTS.glob("ttfab-*.json")):
+    real_first = lambda p: ("mock" in p.stem, p.stem)
+    for p in sorted(RESULTS.glob("ttfab-*.json"), key=real_first):
         parts.append(section_ttfab(json.loads(p.read_text())))
-    for p in sorted(RESULTS.glob("bargein-*.json")):
+    for p in sorted(RESULTS.glob("bargein-*.json"), key=real_first):
         parts.append(section_bargein(json.loads(p.read_text())))
     OUT.parent.mkdir(exist_ok=True)
     OUT.write_text("\n\n".join(parts) + "\n")

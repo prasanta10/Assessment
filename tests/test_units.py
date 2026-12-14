@@ -179,3 +179,31 @@ def test_frame_filter_ignores_lighting_drift_and_noise():
         if ff.step(analyze(camera_frame(a, t, brightness=brightness, noise=4), t)) is not None:
             commits += 1
     assert commits == 1
+
+
+async def test_vision_reset_discards_inflight_state():
+    import asyncio
+    from concurrent.futures import ThreadPoolExecutor
+
+    from voiceagent.config import Settings
+    from voiceagent.events import EventBus, now
+    from voiceagent.vision.pipeline import VisionPipeline
+
+    vp = VisionPipeline(Settings(), EventBus(), ThreadPoolExecutor(1))
+    task = asyncio.create_task(vp.run())
+    img = render_scene("blue_circle")
+    for i in range(6):
+        vp.submit(now(), camera_frame(img, i / 8))
+        await asyncio.sleep(0.05)
+    await asyncio.sleep(0.3)
+    assert len(vp.keyframes) == 1
+    vp.reset()
+    assert not vp.keyframes and vp.filter.key is None and vp._view is None
+    heart = render_scene("purple_heart")
+    for i in range(6):
+        vp.submit(now(), camera_frame(heart, i / 8))
+        await asyncio.sleep(0.05)
+    await asyncio.sleep(0.3)
+    task.cancel()
+    # only the post-reset scene is remembered
+    assert len(vp.keyframes) == 1 and vp.keyframes[0].t > 0

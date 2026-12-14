@@ -1,0 +1,409 @@
+# Real-Time Multimodal Voice Agent: Technical Report
+
+**Task:** an event-driven streaming assistant that ingests continuous webcam video and microphone audio,
+reasons over both with a vision-language model (VLM), and streams speech back. It must reach a
+time-to-first-audio-byte (TTFAB) under 500 ms after the user finishes speaking, and must cancel generation
+and playback within 150 ms when the user interrupts.
+
+**Environment.** Everything except the VLM runs on a laptop CPU: AMD Ryzen 5 5500U, 6 cores, no GPU,
+14 GB RAM. That covers transport, VAD, ASR, TTS and vision filtering.
+
+The VLM, **`Qwen/Qwen3-VL-8B-Instruct-FP8` served by vLLM 0.35**, was **self-hosted on a separate
+workstation with an NVIDIA RTX PRO 6000 Blackwell Max-Q GPU (96 GB)**. It was reached over the campus
+network (about 6 ms ping) through an SSH tunnel. During every benchmark that GPU was **shared with another
+user's training jobs running at 100 % utilization and 32–43 GB of memory**. vLLM was therefore capped at
+22 % of GPU memory, and the 8 B model was chosen over the recommended `Qwen3.6-35B-A3B-FP8` so as not to
+endanger those jobs.
+
+CUDA time-slicing between the two workloads slows our decoding to roughly 25–40 tokens/s and makes
+first-token latency vary from 50 to 350 ms. All real-model latencies below include that contention. On an
+idle GPU they would be lower.
+
+Anyone without such a machine can plug in their own API key (Gemini, Groq, OpenAI, Claude) or run the
+offline mock backend; see the README.
+
+### Results at a glance
+
+| Criterion | Target | Measured (real VLM, shared GPU) |
+|---|---|---|
+| **TTFAB** from the user's last speech sample to the first agent audio byte, 39 turns | < 500 ms | **p50 426 ms, p90 494 ms, p95 499 ms**; **94.9 %** of turns under 500 ms (max 528 ms) |
+| Visual-verbal accuracy (13 cases × 3 runs: colour, OCR, counting, shape, direction, photos, *temporal memory*) | correct and grounded | **100 %** (39/39) |
+| **Barge-in**: VAD detection to VLM generation + TTS cancelled | < 150 ms | **0.15 ms** p50 (0.24 ms max) |
+| Barge-in: user's first syllable to client told to stop playback | < 150 ms | **72 ms** p50 (73 ms max); 20/20 interrupted, **0** late audio packets |
+| VAD: turn recall / false alarms, clean to 5 dB SNR | precise | **100 % / 0**; raw frame precision 0.99 |
+| Visual filtering: frames that reach the model / scene recall | efficient | **2.6 %** of frames, **100 %** of scenes, 38× fewer visual tokens than streaming every frame |
+| ASR word error rate on the spoken questions | — | 0.9 % |
+
+An earlier full run under heavier GPU contention measured p50 412 ms / p95 841 ms with 84.6 % of turns
+under 500 ms. Its tail came entirely from VLM first-token spikes of up to 750 ms while the co-tenant job
+saturated the GPU. That run also exposed a reset race in the vision memory (Section 4), which is now fixed.
+
+---
+
+## 1. How latency is defined and measured
+
+A voice agent cannot respond the instant speech stops. It first has to decide that the user has
+*finished*, and that decision takes some silence. We therefore report two numbers per turn:
+
+| Metric | From | To | Meaning |
+|---|---|---|---|
+| **TTFAB (headline)** | the **last speech sample** of the user's utterance | the **first agent audio byte received by the client** | what the user perceives; includes the end-of-turn wait |
+| TTFAB after endpoint | the end-of-turn decision on the server | first agent audio byte sent | system processing latency |
+
+The headline number is measured by a benchmark client that behaves like the browser. It sends a
+continuous 16 kHz microphone stream in real-time 32 ms frames (silence between turns), a camera stream at
+8 fps, and simulated playback that answers interrupts. Questions are synthesised speech whose exact last
+speech sample is known. Client and server run as **separate processes on one host** and share
+`CLOCK_MONOTONIC`, so the measurement has sample-level precision and no clock skew. The server also logs a
+per-stage timeline for every turn (endpoint, ASR, VLM first token, first clause, TTS, gate, first audio
+sent) to `runs/*.jsonl`. The browser UI shows the server-side estimate live.
+
+## 2. Architecture
+
+```
+Browser ── one WebSocket ──────────────────────────────────────────────────────────────┐
+ mic AudioWorklet (48k→16k, 512-sample frames)  ─ binary AUDIO_IN ─┐                     │
+ camera canvas → JPEG @ 8 fps                    ─ binary VIDEO_IN ─┤                     │
+ playback AudioWorklet (flushable ring buffer)   ◀ binary AUDIO_OUT ┤ JSON control/events │
+                                                                    ▼                     │
+Server (asyncio, one event bus + task set per session)                                   │
+ reader ─▶ AudioPipeline: Silero VAD → endpointer ─(speech events)─▶ TurnManager         │
+        └▶ VisionPipeline: cheap analysis → keyframes ─(memory)────▶   speculation, gate,│
+                                                                       barge-in, prompt  │
+ TurnManager ─▶ Response task: VLM stream ─▶ clause chunker ─▶ Piper TTS (thread)        │
+ Outbound writer (priority control lane) ◀── audio / UI events / interrupt ──────────────┘
+```
+
+**Event-driven decoupling.** Ingestion, inference and rendering never call each other directly.
+- *Ingestion:* the socket reader timestamps each packet and pushes it into a bounded queue. Audio is never
+  dropped. Video uses a latest-frame-wins queue of size 2, so frames are dropped first under load.
+- *Perception:* the `AudioPipeline` and `VisionPipeline` tasks publish typed events (`SpeechStarted`,
+  `SpeechPaused`, `SpeechResumed`, `SpeechEnded`, `Keyframe`, …) on a per-session `EventBus`. Every
+  subscriber gets its own queue, so a slow consumer cannot stall a producer.
+- *Turn-taking:* the `TurnManager` is the only component that decides when to answer or stop. It owns
+  speculation, gating, barge-in and prompt assembly.
+- *Rendering:* the `UIForwarder` and metrics only subscribe. A single `Outbound` writer serialises the
+  socket and has a priority lane for control messages.
+
+**Threading.** CPU-heavy model calls run on single-worker thread pools, one each for ASR, TTS and vision.
+ONNX Runtime releases the GIL, so these calls run in parallel with the event loop, and a single worker keeps
+each model's calls ordered. The event loop only does microsecond-scale work plus the VAD (0.2 ms per
+32 ms frame), so barge-in detection is never queued behind a transcription or a synthesis.
+
+**Wire protocol.** Binary media frames carry a 20-byte header: kind, sequence, stream id and sender
+timestamp. Agent audio is tagged with its **turn id**, so the client can discard packets of a cancelled
+turn that were already in flight. Control and events are JSON: `hello`, `vad`, `transcript`, `agent_text`,
+`interrupt`, `turn_metrics`, `keyframe`, `ping`/`pong`, `playback`, `interrupt_ack`, `reset`.
+
+**Robustness.** The transport has:
+- exponential-backoff reconnect in the client;
+- **session resume**: conversation state survives a reconnect for 10 minutes, keyed by a session id;
+- WebSocket keepalive pings;
+- client-side backpressure: camera frames are skipped when `bufferedAmount` grows, audio never is;
+- server-side bounded queues;
+- tolerance of bursty delivery: frames are re-timed from the packet arrival time and sample count, and
+  there is a test where audio arrives in 128 ms bursts;
+- per-turn error isolation: if the VLM is unreachable the agent apologises instead of crashing the session.
+
+## 3. Phase 1: Streaming ingestion and voice activity detection
+
+**Capture.** An AudioWorklet in the browser low-passes the microphone signal (two cascaded biquads at
+0.45 × 16 kHz) and resamples it to 16 kHz. It ships exactly 512-sample (32 ms) Int16 frames, which is the
+Silero VAD window, so the server never re-buffers. Echo cancellation, noise suppression and automatic gain
+control come from `getUserMedia`.
+
+**VAD.** Silero VAD v5 runs on ONNX Runtime at 0.2 ms per frame, with state carried across frames. It feeds a
+hysteresis **endpointing state machine** that is separate from the model and unit-tested on its own:
+
+```
+SILENCE ─(3 frames ≥ 0.5)─▶ SPEECH ─(96 ms < 0.35)─▶ PAUSED ─(endpoint silence)─▶ SILENCE
+                              ▲                        │
+                              └──(64 ms ≥ 0.5) RESUMED─┘
+```
+
+* *Onset* needs 96 ms of confident speech, which rejects clicks and keyboard noise. The onset time is
+  back-dated to the first speech frame, and a 320 ms pre-roll buffer is fed to ASR so the first phoneme is
+  not lost.
+* *PAUSED* is a **speculative** end of turn, reached after 96 ms of silence. *ENDED* is the confirmed
+  endpoint. A *RESUMED* transition lets the turn manager discard a speculative answer if the user keeps
+  talking (Section 5).
+* **Semantic endpointing.** The transcript computed at the pause carries punctuation (Moonshine
+  punctuates), and that sets the endpoint:
+
+  | Transcript ends with | Example | Endpoint |
+  |---|---|---|
+  | `?`, `!` or `.` (four or more words) | a complete sentence | **300 ms** |
+  | a comma, or a dangling word | "know is,", "the", "and" | **800 ms** |
+  | anything else | no opinion | **420 ms** (default) |
+
+  Very short complete-looking fragments ("Look at this.") get no shortening.
+* *Barge-in mode.* While the agent is talking, onset needs a higher probability (0.6) but only 64 ms, which
+  makes detection faster and resists echo.
+
+**ASR choice.** We compared candidate models on this CPU, using synthetic questions from a voice that is not
+the agent's, with realistic pre-roll:
+
+| Model (sherpa-onnx, int8) | WER | Latency at end of utterance |
+|---|---|---|
+| NeMo FastConformer streaming transducer (80 ms) | 3.6 % | 165 ms (tail padding) |
+| Kroko streaming zipformer | 14.5 % | 20 ms (truncates sentence endings) |
+| Moonshine-tiny (2026) | 4.8 % | ~43 ms for 2.2 s of audio |
+| **Moonshine-base (2026), chosen** | **1.2 %** | ~75 ms for 2.2 s of audio |
+
+Moonshine is not a streaming model, but its cost scales with audio length and is **hidden by speculation**:
+it runs during the pause, before the endpoint is confirmed. Its result is cached by the amount of voiced
+audio seen, so a confirmed endpoint with no new speech reuses the transcript at zero cost. A guard removes
+seq2seq repetition loops.
+
+**VAD evaluation** (`bench/bench_vad.py`). The test signal is a 130 s stream: 36 turns in 3 voices at
+varied speaking rates, 8 of them containing a deliberate 250–450 ms hesitation, plus clicks and keyboard
+bursts in the gaps. It was mixed with white noise and replayed frame by frame through the same code as the
+server, with semantic endpointing done by the real ASR at each pause:
+
+| SNR | Frame P / R (raw Silero) | Turn recall | False alarms | Splits (hesitation / plain) | End-of-turn p50 |
+|---|---|---|---|---|---|
+| clean | 0.99 / 0.98 | 100 % | 0 | 3 / 0 | 331 ms |
+| 20 dB | 0.99 / 0.97 | 100 % | 0 | 2 / 0 | 347 ms |
+| 10 dB | 0.99 / 0.93 | 100 % | 0 | 3 / 0 | 342 ms |
+| 5 dB | 0.99 / 0.92 | 100 % | 0 | 3 / 0 | 326 ms |
+| *energy VAD, 10 dB* | 1.00 / 0.24 | 94 % | 0 | 7 / 10 | — |
+
+How to read this table:
+- Silero keeps 100 % turn recall with **zero false alarms down to 5 dB SNR**. The adaptive energy baseline
+  fires on clicks when the audio is clean and collapses at 10 dB.
+- Semantic endpointing ends turns **about 110 ms sooner** than a fixed 420 ms endpoint (≈330 vs ≈450 ms
+  after the true end of speech).
+- It also splits fewer hesitation turns than the fixed endpoint at 10 and 5 dB (3 vs 5).
+- The remaining splits come from fragments that genuinely sound complete. In the live system the barge-in
+  path recovers them: the premature answer is cut off and both halves stay in the conversation history.
+- Onset is confirmed about 100 ms after speech starts (64 ms in barge-in mode).
+
+## 4. Phase 2: Dynamic visual buffering and token optimisation
+
+The model never sees raw video. Frames go through a **cost cascade**:
+
+1. **About 1 ms per frame, for every frame.** The JPEG is decoded at 1/4 scale in the DCT domain (libjpeg
+   scaling via PIL `draft`, YCbCr) and four signatures are computed:
+   - a 64×48 **z-normalised luma thumbnail**, which is illumination invariant;
+   - a 64-bit **dHash**;
+   - an 8×6 **chroma grid**, which catches a red mug swapped for a blue one (a change luma alone misses);
+   - **Laplacian variance**, as a sharpness score.
+2. **About 0.1 ms per frame: keyframe decision.** A frame is committed only if:
+   - the scene **changed** against the last keyframe, measured by a *shift-tolerant* z-MAD (minimum over
+     ±1 thumbnail pixel, so hand shake does not count), dHash distance and chroma distance, and the change
+     persisted for 2 frames; **and**
+   - the camera has **settled**, meaning frame-to-frame motion stayed low for 2 frames.
+
+   The committed frame is the **sharpest frame of the settled run**. If the camera never settles, the
+   sharpest frame of the last 0.5 s is committed after 1.5 s. Slow drift triggers a refresh every 20 s.
+3. **About 7.5 ms, only for frames that reach memory or a prompt:** a full decode, resize to 448 px and JPEG
+   re-encode.
+
+**Calibration.** Thresholds come from measured distributions on noisy, jittered, exposure-shifted synthetic
+camera frames, not from guesses:
+
+| Signal | Same scene (p95) | Different scenes | Threshold |
+|---|---|---|---|
+| Shift-aligned z-MAD | ≈ 0.20 | ≥ 0.375 (p5) | 0.33 |
+| Chroma distance | ≈ 3.7 | ≥ 8 (min) | 7.0 |
+
+**What the model receives each turn:**
+- the **current view** (the sharpest recent frame at the end of the utterance);
+- up to one **distinct keyframe from during the utterance**, labelled "Camera earlier", for "what did I
+  just show you?";
+- a one-line **visual timeline** of older scenes. These come from background captions that run only while
+  nobody is talking and are cancelled the moment the user speaks.
+
+Images from past turns are dropped beyond the previous turn, so context stays bounded however long the
+session runs.
+
+The "during the utterance" window opens **6 s before speech onset**. It was widened from 4 s after the
+benchmark showed that a scene shown just before the user started talking should travel as an image, not
+only as a caption.
+
+A `reset` bumps an epoch counter, so a keyframe that was still being encoded when the context was reset is
+discarded instead of leaking into the next conversation. The first real-model run found exactly that race.
+
+**Byte-stable images and prefix caching.** If the current view is perceptually identical to an image already
+in the prompt, the model gets a short text note instead of a second copy. If it matches an earlier keyframe,
+the *same bytes* are reused. Because the prompt is ordered stable-first (system, then history, then the
+current turn), vLLM's automatic prefix caching can reuse the KV of the system prompt, the history and even
+the image tokens. While the user is still talking, the agent **pre-warms** that prefix: a one-token request
+with history plus the current view, so at the endpoint only the transcript tokens need prefill.
+
+**Evaluation** (`bench/bench_vision.py`): 2 865 frames from 3 synthetic 8 fps sessions. They contain
+24 scene segments each, joined by cuts, pans with motion blur and hand occlusion, with shake, exposure drift
+and revisits inside scenes:
+
+| Policy | Frames forwarded | Visual tokens / min | Scene recall | Clean (non-transition) picks | Picks per scene |
+|---|---|---|---|---|---|
+| **ours** | **2.6 %** | **1 754** | **100 %** | **100 %** | **1.03** |
+| naive frame difference | 11.5 % | 7 703 | 100 % | 22.6 % | 1.00 |
+| uniform 1 fps | 12.5 % | 8 431 | 100 % | 92.0 % | 4.60 |
+| every frame | 100 % | 67 271 | 100 % | 91.0 % | 36.3 |
+
+**What this shows:**
+- The filter keeps every scene while sending **38× fewer visual tokens** than streaming the video and
+  **4.8× fewer** than 1 fps sampling.
+- It never forwards a mid-pan or occluded frame. Naive differencing forwards exactly those 77 % of the time.
+- A scene is captured about 210 ms after it settles.
+- The CPU cost is 1 ms per frame, against 7.5 ms if every frame were fully decoded.
+
+## 5. Phase 3: Pipelined streaming inference
+
+**Speculative turn start with an audio gate.** This is the core latency idea:
+
+```
+user stops ─96 ms─▶ PAUSED: ASR snapshot (~60 ms) → select images → start VLM + TTS  (gate CLOSED)
+            ─300–800 ms─▶ ENDED: transcript unchanged? → open gate → held audio leaves at once
+                          user resumed?                → cancel; nothing was heard
+```
+
+The pipeline gets a 200–700 ms head start, so most of the VLM and TTS latency happens *inside* the
+end-of-turn silence the system has to wait for anyway. Text and audio produced behind the gate are held, so
+the UI and the speaker never see a speculative answer that is later discarded.
+
+**Streaming and pipelining.**
+- The VLM streams tokens into a **clause chunker**. The first chunk is cut at the first clause boundary or
+  after 4 words, because it alone determines TTFAB. Later chunks follow sentences, for better prosody.
+  Markdown, emoji and URLs are stripped.
+- Generation and synthesis run as two concurrent tasks joined by a queue: chunk *n+1* is generated while
+  chunk *n* is synthesised and played.
+- Piper (VITS, ONNX) synthesises a 4-word clause in about 50–70 ms on this CPU (real-time factor ≈ 0.04).
+- Audio leaves in 80 ms slices.
+
+**VLM serving.**
+- vLLM serves `Qwen3-VL-8B-Instruct-FP8` with:
+  - block-scaled FP8 CUTLASS kernels on Blackwell (sm_120);
+  - automatic prefix caching;
+  - CUDA graphs;
+  - the FlashInfer sampler;
+  - a 16 k context cap.
+- For a dedicated GPU the launch script defaults to `Qwen3.6-35B-A3B-FP8`, a mixture-of-experts model with
+  about 3 B active parameters. It gets thinking disabled per request and multi-token-prediction speculative
+  decoding.
+- The agent keeps the HTTP connection warm (a keepalive every 15 s and a warm-up request at startup), so no
+  turn pays a connection setup.
+- The system prompt asks for one or two short spoken sentences that lead with the answer.
+
+**Results** (`bench/bench_ttfab.py`). 13 cases × 3 repetitions with two different user voices. Each case
+resets the context, streams its camera timeline, then asks the question by voice. The VLM is
+`Qwen3-VL-8B-Instruct-FP8` on the shared Blackwell GPU.
+
+| Stage (ms) | p50 | p90 | p95 | max |
+|---|---|---|---|---|
+| **TTFAB: last speech sample → first audio byte (client)** | **426** | **494** | **499** | **528** |
+| end-of-turn wait (VAD silence after the last voiced frame) | 289 | 290 | 290 | 417 |
+| TTFAB after the endpoint decision (server) | 102 | 170 | 174 | 190 |
+| ASR snapshot (during the pause) | 51 | 70 | 78 | 91 |
+| VLM time to first token | 100 | 166 | 182 | 264 |
+| first clause tokens | 80 | 135 | 145 | 215 |
+| TTS of the first clause | 46 | 77 | 81 | 90 |
+
+**How the budget composes.** The pipeline starts at the 96 ms speculative pause and then needs about
+51 + 100 + 80 + 46 ms, so its first audio is ready ~370 ms after the last voiced frame. Because the confirmed
+endpoint arrives at ~290 ms, speculation hides about 200 ms of model and TTS work. Without it, the same
+stages would start at the endpoint and TTFAB would be roughly 290 + 280 ≈ 570 ms.
+
+The remaining critical path is the VLM. The GPU was shared with a job at 100 % utilization, which held decode
+at about 25–40 tokens/s; on a dedicated GPU the "first clause tokens" stage alone would shrink by several
+times.
+
+**Accuracy and context efficiency.**
+- **100 % visual-verbal accuracy (39/39)**: synthetic scenes 21/21, real photos 12/12, temporal memory 6/6.
+  Example answers: "The sign says OPEN 24 HOURS", "Forty-two", "Three stars", "A tabby cat with green eyes",
+  and for "what colour was the shape you saw before this one?", "Orange".
+- A typical turn sends a single 448×336 image (≈140 visual tokens). Turns where the scene changed while the
+  user spoke send two images (280 tokens).
+- The whole prompt is ≈375 tokens, of which a median **320 (85 %) are served from vLLM's prefix cache**.
+- ASR word error rate on the spoken questions is 0.9 %; every turn was answered from a speculative start.
+
+## 6. Phase 4: Interruption handling (barge-in)
+
+A confirmed speech onset while the agent is generating or still audible triggers the following, in order,
+without waiting on any model:
+
+1. `Outbound.interrupt(turn)` purges every queued audio packet of that turn and puts `interrupt` at the
+   **front** of the control lane.
+2. The response task is cancelled. This cancels both the generation and the synthesis task. Closing the
+   streaming HTTP response makes vLLM **abort the generation on the GPU**, which a test against a fake
+   server verifies. A TTS call already in flight finishes on its thread (under 70 ms) and its result is
+   discarded.
+3. The browser's playback worklet empties its ring buffer on the next 128-sample render quantum (≈ 6 ms at
+   22 kHz) and replies with `interrupt_ack`, carrying the exact number of samples played and the flush time.
+   Any packet of that turn still in flight is dropped by turn id.
+4. The assistant message in the history is **truncated to what the user actually heard** and marked
+   "(interrupted)", so the next answer does not assume the user heard the rest.
+
+Echo safety: browser acoustic echo cancellation is combined with a stricter VAD threshold while the agent
+speaks. Headphones are recommended for the live demo.
+
+**Results** (`bench/bench_bargein.py`). 20 long descriptions from the real VLM, each interrupted by voice at
+a random 0.3–2.5 s after the first audio:
+
+| Barge-in latency | p50 | p95 | max |
+|---|---|---|---|
+| VAD detection → VLM stream and TTS cancelled (server) | **0.15 ms** | 0.18 ms | 0.24 ms |
+| VAD detection → `interrupt` queued to the client | 0.14 ms | 0.18 ms | 0.24 ms |
+| user's speech onset → barge-in confirmed by VAD | 64.9 ms | 65.9 ms | 66.0 ms |
+| **user's speech onset → client told to stop (end to end)** | **72.0 ms** | 72.9 ms | 73.2 ms |
+
+All 20 answers were interrupted, and **no audio packet of a cancelled turn reached the client after its
+interrupt**.
+
+Cancellation is effectively instantaneous: it is a task cancel plus a queue purge, never waiting on a model.
+The end-to-end figure is dominated by the 64 ms of speech the VAD needs before it is confident a barge-in is
+not a cough or click.
+
+**In a real browser** (`scripts/browser_e2e.py --bargein`: headless Chrome with a fake microphone that
+interrupts the agent mid-answer):
+
+| Measure | Result |
+|---|---|
+| server cancel | 0.24 ms |
+| playback AudioWorklet flush, measured as `postMessage` → worklet → acknowledgement | **0.5 ms** |
+| audio the browser reports having played | 3 866 ms |
+| server's estimate of audio played | 3 869 ms |
+
+So playback stops within one audio render quantum of the interrupt arriving. The history is truncated to
+what the user actually heard, accurate to within a few milliseconds.
+
+Adding it up, playback stops about **72 ms after the user's first syllable**, well inside the 150 ms budget.
+
+## 7. Engineering, testing and reproducibility
+
+* **Code:** `src/voiceagent` holds the subpackages `transport`, `audio`, `vision`, `dialogue`, `llm`, `tts`
+  and `sim`. Configuration is a single dataclass with an environment override for every field (`VA_*`).
+  There are three VLM backends:
+  - OpenAI-compatible: vLLM, SGLang, Ollama, Gemini, Groq, OpenAI;
+  - Anthropic: official SDK, effort control, server-side refusal fallback;
+  - mock: deterministic and offline.
+* **Tests (`make test`, 26 tests):**
+  - unit tests: endpointer transitions, chunker, transcript clean-up, prompt and context bounds, the frame
+    filter under pans, lighting drift and noise;
+  - **end-to-end over a real WebSocket with the real VAD, ASR and TTS models:** visual turn with
+    speculation, barge-in (cancel under 150 ms and no late packets), mid-sentence hesitation, reconnect
+    and resume, bursty network;
+  - both VLM clients against fake streaming servers: wire format, usage parsing, and cancellation stopping
+    the server's token stream.
+* **Browser test (`make browser-test`):** headless Chrome with a fake microphone (WAV) and camera (Y4M)
+  drives the real web client end to end. It found and fixed an ordering bug where a speculative turn's
+  first text delta reached the UI before the turn's transcript.
+* **Benchmarks:** one script per phase, with JSON results in `results/`, aggregated into
+  `docs/RESULTS.md` by `make report`. A scripted simulation session is rendered to MP4 by
+  `make demo-video`.
+* **Setup:** `make setup` (uv plus model download), `make run`, Docker and Compose (with an optional vLLM
+  GPU profile), `deploy/vllm/serve.sh` for the GPU server, and `.env.example` with presets for every
+  provider.
+
+## 8. Limitations and next steps
+
+* **Transport:** WebSocket over TCP is ideal on a LAN but suffers head-of-line blocking on lossy links. A
+  WebRTC/Opus transport (e.g. aiortc) would fit behind the same `Outbound` and reader interfaces.
+* **Endpointing:** acoustic plus punctuation only. A small learned turn-detection model could cut the
+  300–420 ms end-of-turn wait further without more false endpoints.
+* **TTS:** Piper is fast but not expressive. A streaming neural TTS on the GPU server would improve quality
+  at a similar first-chunk latency, once the network round trip is included.
+* **Evaluation scope:** the accuracy eval uses synthetic scenes plus four public-domain photos. It tests
+  grounding and short-term visual memory, not open-world recognition.
+* **Shared GPU:** the benchmark GPU was shared with another job, so tail latencies include contention.

@@ -37,16 +37,20 @@ from common import agent_server, free_port  # noqa: E402
 from voiceagent.sim.assets import render_scene, speech  # noqa: E402
 
 QUESTION = "What color is the circle?"
+INTERRUPTION = "Stop, wait a second."
 
 
-def make_media(d: Path) -> tuple[Path, Path]:
-    sp = speech(QUESTION, lead_s=3.0, tail_s=25.0)
+def make_media(d: Path, bargein: bool = False) -> tuple[Path, Path]:
+    sp = speech(QUESTION, lead_s=3.0, tail_s=4.5 if bargein else 25.0)
+    pcm = sp.pcm
+    if bargein:  # interrupt while the (slow, long) mock answer is still playing
+        pcm = np.concatenate([pcm, speech(INTERRUPTION, lead_s=0.0, tail_s=20.0).pcm])
     wav = d / "mic.wav"
     with wave.open(str(wav), "wb") as w:
         w.setnchannels(1)
         w.setsampwidth(2)
         w.setframerate(16000)
-        w.writeframes((sp.pcm * 32767).astype("<i2").tobytes())
+        w.writeframes((pcm * 32767).astype("<i2").tobytes())
     png = d / "scene.png"
     render_scene("red_circle_blue_square").save(png)
     y4m = d / "cam.y4m"
@@ -55,7 +59,7 @@ def make_media(d: Path) -> tuple[Path, Path]:
     return wav, y4m
 
 
-async def cdp(app_url: str, http_port: int, seconds: float) -> dict:
+async def cdp(app_url: str, http_port: int, seconds: float, bargein: bool = False) -> dict:
     targets = json.load(urllib.request.urlopen(f"http://127.0.0.1:{http_port}/json"))
     page = next(t for t in targets if t["type"] == "page")
     msgs, console = 0, []
@@ -98,9 +102,11 @@ async def cdp(app_url: str, http_port: int, seconds: float) -> dict:
                 capRate: S.capCtx && S.capCtx.sampleRate, playRate: S.playCtx && S.playCtx.sampleRate,
                 sentAudio: S.seqA, sentVideo: S.seqV
             })""") or {}
-            if "Agent" in state.get("log", "") or state.get("ttfab", "–") != "–":
+            done = "barge-in" in state.get("log", "") and "Client flush" in state.get("stats", "") if bargein \
+                else ("Agent" in state.get("log", "") or state.get("ttfab", "–") != "–")
+            if done:
                 await asyncio.sleep(3)
-                state = await js("({log: document.getElementById('log').innerText, keyframes: document.querySelectorAll('#keyframes figure').length, ttfab: document.getElementById('last-ttfab').textContent, sentAudio: S.seqA, sentVideo: S.seqV, capRate: S.capCtx.sampleRate, playRate: S.playCtx.sampleRate})")
+                state = await js("({log: document.getElementById('log').innerText, keyframes: document.querySelectorAll('#keyframes figure').length, ttfab: document.getElementById('last-ttfab').textContent, stats: document.getElementById('stats').innerText, sentAudio: S.seqA, sentVideo: S.seqV, capRate: S.capCtx.sampleRate, playRate: S.playCtx.sampleRate})")
                 break
     errors = [c for c in console if c.get("method") == "Runtime.exceptionThrown"
               or c["params"].get("type") == "error"]
@@ -111,8 +117,11 @@ async def main_async(args):
     d = Path(args.tmp) if args.tmp else Path(tempfile.mkdtemp(prefix="va-browser-"))
     d.mkdir(parents=True, exist_ok=True)
     if True:
-        wav, y4m = make_media(d)
-        with agent_server(args.url, {"VA_LLM_BACKEND": args.llm, "VA_VISION_CAPTIONS": "0"}) as url:
+        wav, y4m = make_media(d, args.bargein)
+        env = {"VA_LLM_BACKEND": args.llm, "VA_VISION_CAPTIONS": "0"}
+        if args.bargein:
+            env["VA_MOCK_TPS"] = "6"  # long, slow answer so the interruption lands mid-playback
+        with agent_server(args.url, env) as url:
             http = url.replace("ws://", "http://").rsplit("/ws", 1)[0]
             port = free_port()
             chrome = shlex.split(args.chrome)
@@ -134,7 +143,7 @@ async def main_async(args):
                         break
                     except OSError:
                         time.sleep(0.5)
-                res = await cdp(f"{http}/", port, args.seconds)
+                res = await cdp(f"{http}/", port, args.seconds, args.bargein)
             finally:
                 try:  # the flatpak/bwrap wrapper does not forward SIGTERM: ask Chrome itself to exit
                     ver = json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/json/version", timeout=2))
@@ -151,6 +160,11 @@ async def main_async(args):
     print(json.dumps(res, indent=2))
     ok = ("circle" in st.get("log", "").lower() and st.get("keyframes", 0) >= 1 and st.get("ttfab", "–") != "–"
           and not res["errors"])
+    if args.bargein:
+        ok = ok and "barge-in" in st.get("log", "")
+        for line in st.get("stats", "").splitlines():
+            if line.startswith(("Barge-in cancel", "Client flush")):
+                print("browser:", line)
     print("\nBROWSER E2E:", "PASS" if ok else "FAIL")
     return 0 if ok else 1
 
@@ -162,6 +176,7 @@ def main():
     ap.add_argument("--llm", default="mock")
     ap.add_argument("--seconds", type=float, default=40)
     ap.add_argument("--tmp", default=None, help="directory for the fake media (must be readable by Chrome)")
+    ap.add_argument("--bargein", action="store_true", help="also interrupt the agent mid-answer and report the worklet flush time")
     sys.exit(asyncio.run(main_async(ap.parse_args())))
 
 
