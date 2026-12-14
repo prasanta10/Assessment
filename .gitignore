@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+models/
+runs/
+results/server.log
+docs/*-mock.mp4
+docs/*-mock.json
+*.part

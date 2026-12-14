@@ -1,0 +1,40 @@
+[project]
+name = "voiceagent"
+version = "0.1.0"
+description = "Real-time multimodal voice agent: streaming webcam + mic in, streaming speech out (sub-500 ms TTFAB, barge-in)"
+readme = "README.md"
+authors = [
+    { name = "Prasanta", email = "prasantachettri10@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "anthropic>=2.20.0",
+    "fastapi>=0.167.0",
+    "httpx>=0.29.0",
+    "numpy>=2.5.5",
+    "onnxruntime>=1.32.0",
+    "openai>=3.66.0",
+    "pillow>=13.0.0",
+    "piper-tts>=1.9.0",
+    "sherpa-onnx>=2.0.4",
+    "soxr>=1.2.0",
+    "uvicorn[standard]>=0.56.0",
+    "websockets>=17.4",
+]
+
+[project.scripts]
+voiceagent = "voiceagent.server:main"
+
+[build-system]
+requires = ["uv_build>=0.13.9,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]

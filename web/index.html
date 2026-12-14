@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Realtime Voice Agent</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Realtime Multimodal Voice Agent</h1>
+      <p id="backend" class="muted">Webcam + microphone in, streamed speech out</p>
+    </div>
+    <div class="controls">
+      <label>Camera
+        <select id="fps">
+          <option value="4">4 fps</option>
+          <option value="8" selected>8 fps</option>
+          <option value="12">12 fps</option>
+          <option value="0">off</option>
+        </select>
+      </label>
+      <button id="reset" class="ghost">Reset context</button>
+      <button id="stop" class="ghost" disabled>Stop</button>
+      <button id="start">Start</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="left">
+      <div class="camera">
+        <video id="video" autoplay muted playsinline></video>
+        <div class="overlay">
+          <span id="status" data-kind="idle">Press Start (use headphones for best barge-in)</span>
+          <span id="agent-speaking" class="pill">agent speaking</span>
+        </div>
+      </div>
+      <div class="vad">
+        <span>VAD</span>
+        <div class="meter"><div id="vad-bar"></div></div>
+        <span id="vad-state" data-state="silence">silence</span>
+      </div>
+      <h2>Keyframes sent to memory</h2>
+      <div id="keyframes" class="keyframes"></div>
+    </section>
+
+    <section class="center">
+      <div id="log" class="log"></div>
+      <div id="user-live" class="user-live"></div>
+    </section>
+
+    <section class="right">
+      <div class="big">
+        <span class="muted">Last TTFAB</span>
+        <span><b id="last-ttfab">–</b> ms</span>
+      </div>
+      <h2>Live metrics</h2>
+      <div id="stats" class="stats"></div>
+      <p class="muted small">TTFAB = time from the user's last voiced audio frame to the first agent audio packet leaving the server.</p>
+    </section>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>

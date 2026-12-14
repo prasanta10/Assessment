@@ -1,0 +1,8 @@
+.venv
+.git
+models
+runs
+results
+docs/*.mp4
+**/__pycache__
+.env

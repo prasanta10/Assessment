@@ -1,0 +1,30 @@
+# docker compose up                      -> agent on http://localhost:8080 (VLM settings from .env)
+# docker compose --profile gpu up        -> agent + a vLLM server on the same NVIDIA GPU host
+services:
+  agent:
+    build: .
+    ports: ["8080:8080"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      VA_HOST: 0.0.0.0
+    volumes:
+      - ./runs:/app/runs
+    restart: unless-stopped
+
+  vllm:
+    profiles: ["gpu"]
+    image: vllm/vllm-openai:latest
+    ipc: host
+    ports: ["8000:8000"]
+    volumes:
+      - ~/.cache/huggingface:/root/.cache/huggingface
+    command: >
+      --model ${VLLM_MODEL:-Qwen/Qwen3.6-35B-A3B-FP8} --max-model-len 32768
+      --enable-prefix-caching --limit-mm-per-prompt '{"image":4,"video":0}'
+      --reasoning-parser qwen3 --gpu-memory-utilization 0.88
+    deploy:
+      resources:
+        reservations:
+          devices: [{driver: nvidia, count: 1, capabilities: [gpu]}]

@@ -1,0 +1,310 @@
+{
+  "generated": "2026-12-11 16:09:06",
+  "machine": {
+    "cpu": "AMD Ryzen 5 5500U with Radeon Graphics",
+    "cores": 12,
+    "python": "3.12.4",
+    "platform": "Linux-7.1.3-100.fc43.x86_64-x86_64-with-glibc2.42"
+  },
+  "fps": 8,
+  "tokens_per_image": 140,
+  "frames_total": 2865,
+  "summary": {
+    "ours": {
+      "forwarded_ratio": 0.026066666666666665,
+      "tokens_per_min": 1753.6666666666667,
+      "segment_recall": 1.0,
+      "clean_pick_rate": 1.0,
+      "picks_per_captured_segment": 1.0266666666666666,
+      "sharpness_vs_best": 0.6703333333333333,
+      "capture_latency_p50_ms": 208.33333333333334
+    },
+    "naive-diff": {
+      "forwarded_ratio": 0.11453333333333333,
+      "tokens_per_min": 7703.0,
+      "segment_recall": 1.0,
+      "clean_pick_rate": 0.22613333333333333,
+      "picks_per_captured_segment": 1.0,
+      "sharpness_vs_best": 0.6236666666666667,
+      "capture_latency_p50_ms": 0.0
+    },
+    "uniform-1": {
+      "forwarded_ratio": 0.1253,
+      "tokens_per_min": 8430.666666666666,
+      "segment_recall": 1.0,
+      "clean_pick_rate": 0.9195000000000001,
+      "picks_per_captured_segment": 4.6000000000000005,
+      "sharpness_vs_best": 0.6443333333333333,
+      "capture_latency_p50_ms": 395.8333333333333
+    },
+    "all-frames": {
+      "forwarded_ratio": 1.0,
+      "tokens_per_min": 67271.33333333333,
+      "segment_recall": 1.0,
+      "clean_pick_rate": 0.9100999999999999,
+      "picks_per_captured_segment": 36.29333333333334,
+      "sharpness_vs_best": 0.6546666666666667,
+      "capture_latency_p50_ms": 0.0
+    }
+  },
+  "timing": {
+    "analyze_ms": {
+      "n": 835,
+      "mean": 1.01,
+      "p50": 0.96,
+      "p90": 1.21,
+      "p95": 1.28,
+      "min": 0.77,
+      "max": 2.48
+    },
+    "decide_ms": {
+      "n": 835,
+      "mean": 0.11,
+      "p50": 0.11,
+      "p90": 0.12,
+      "p95": 0.14,
+      "min": 0.0,
+      "max": 0.19
+    },
+    "prepare_ms": 7.544
+  },
+  "sessions": {
+    "0": {
+      "frames": 992,
+      "segments": 24,
+      "duration_s": 123.875,
+      "policies": {
+        "ours": {
+          "forwarded": 24,
+          "forwarded_ratio": 0.0242,
+          "tokens_per_min": 1627,
+          "segment_recall": 1.0,
+          "clean_pick_rate": 1.0,
+          "picks_per_captured_segment": 1.0,
+          "sharpness_vs_best": 0.672,
+          "capture_latency_ms": {
+            "n": 24,
+            "mean": 234.38,
+            "p50": 250.0,
+            "p90": 250.0,
+            "p95": 462.5,
+            "min": 125.0,
+            "max": 625.0
+          }
+        },
+        "naive-diff": {
+          "forwarded": 106,
+          "forwarded_ratio": 0.1069,
+          "tokens_per_min": 7188,
+          "segment_recall": 1.0,
+          "clean_pick_rate": 0.2264,
+          "picks_per_captured_segment": 1.0,
+          "sharpness_vs_best": 0.625,
+          "capture_latency_ms": {
+            "n": 24,
+            "mean": 0.0,
+            "p50": 0.0,
+            "p90": 0.0,
+            "p95": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          }
+        },
+        "uniform-1": {
+          "forwarded": 124,
+          "forwarded_ratio": 0.125,
+          "tokens_per_min": 8408,
+          "segment_recall": 1.0,
+          "clean_pick_rate": 0.9113,
+          "picks_per_captured_segment": 4.71,
+          "sharpness_vs_best": 0.596,
+          "capture_latency_ms": {
+            "n": 24,
+            "mean": 390.62,
+            "p50": 500.0,
+            "p90": 750.0,
+            "p95": 856.25,
+            "min": 0.0,
+            "max": 875.0
+          }
+        },
+        "all-frames": {
+          "forwarded": 992,
+          "forwarded_ratio": 1.0,
+          "tokens_per_min": 67268,
+          "segment_recall": 1.0,
+          "clean_pick_rate": 0.9173,
+          "picks_per_captured_segment": 37.92,
+          "sharpness_vs_best": 0.615,
+          "capture_latency_ms": {
+            "n": 24,
+            "mean": 0.0,
+            "p50": 0.0,
+            "p90": 0.0,
+            "p95": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          }
+        }
+      }
+    },
+    "1": {
+      "frames": 1038,
+      "segments": 24,
+      "duration_s": 129.625,
+      "policies": {
+        "ours": {
+          "forwarded": 25,
+          "forwarded_ratio": 0.0241,
+          "tokens_per_min": 1620,
+          "segment_recall": 1.0,
+          "clean_pick_rate": 1.0,
+          "picks_per_captured_segment": 1.04,
+          "sharpness_vs_best": 0.667,
+          "capture_latency_ms": {
+            "n": 24,
+            "mean": 218.75,
+            "p50": 250.0,
+            "p90": 250.0,
+            "p95": 356.25,
+            "min": 0.0,
+            "max": 875.0
+          }
+        },
+        "naive-diff": {
+          "forwarded": 94,
+          "forwarded_ratio": 0.0906,
+          "tokens_per_min": 6091,
+          "segment_recall": 1.0,
+          "clean_pick_rate": 0.2553,
+          "picks_per_captured_segment": 1.0,
+          "sharpness_vs_best": 0.612,
+          "capture_latency_ms": {
+            "n": 24,
+            "mean": 67.71,
+            "p50": 0.0,
+            "p90": 0.0,
+            "p95": 0.0,
+            "min": 0.0,
+            "max": 1625.0
+          }
+        },
+        "uniform-1": {
+          "forwarded": 130,
+          "forwarded_ratio": 0.1252,
+          "tokens_per_min": 8424,
+          "segment_recall": 1.0,
+          "clean_pick_rate": 0.9615,
+          "picks_per_captured_segment": 5.21,
+          "sharpness_vs_best": 0.69,
+          "capture_latency_ms": {
+            "n": 24,
+            "mean": 348.96,
+            "p50": 375.0,
+            "p90": 712.5,
+            "p95": 750.0,
+            "min": 0.0,
+            "max": 875.0
+          }
+        },
+        "all-frames": {
+          "forwarded": 1038,
+          "forwarded_ratio": 1.0,
+          "tokens_per_min": 67265,
+          "segment_recall": 1.0,
+          "clean_pick_rate": 0.9316,
+          "picks_per_captured_segment": 40.29,
+          "sharpness_vs_best": 0.678,
+          "capture_latency_ms": {
+            "n": 24,
+            "mean": 0.0,
+            "p50": 0.0,
+            "p90": 0.0,
+            "p95": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          }
+        }
+      }
+    },
+    "2": {
+      "frames": 835,
+      "segments": 24,
+      "duration_s": 104.25,
+      "policies": {
+        "ours": {
+          "forwarded": 25,
+          "forwarded_ratio": 0.0299,
+          "tokens_per_min": 2014,
+          "segment_recall": 1.0,
+          "clean_pick_rate": 1.0,
+          "picks_per_captured_segment": 1.04,
+          "sharpness_vs_best": 0.672,
+          "capture_latency_ms": {
+            "n": 24,
+            "mean": 192.71,
+            "p50": 125.0,
+            "p90": 250.0,
+            "p95": 250.0,
+            "min": 125.0,
+            "max": 625.0
+          }
+        },
+        "naive-diff": {
+          "forwarded": 122,
+          "forwarded_ratio": 0.1461,
+          "tokens_per_min": 9830,
+          "segment_recall": 1.0,
+          "clean_pick_rate": 0.1967,
+          "picks_per_captured_segment": 1.0,
+          "sharpness_vs_best": 0.634,
+          "capture_latency_ms": {
+            "n": 24,
+            "mean": 0.0,
+            "p50": 0.0,
+            "p90": 0.0,
+            "p95": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          }
+        },
+        "uniform-1": {
+          "forwarded": 105,
+          "forwarded_ratio": 0.1257,
+          "tokens_per_min": 8460,
+          "segment_recall": 1.0,
+          "clean_pick_rate": 0.8857,
+          "picks_per_captured_segment": 3.88,
+          "sharpness_vs_best": 0.647,
+          "capture_latency_ms": {
+            "n": 24,
+            "mean": 369.79,
+            "p50": 312.5,
+            "p90": 750.0,
+            "p95": 856.25,
+            "min": 0.0,
+            "max": 875.0
+          }
+        },
+        "all-frames": {
+          "forwarded": 835,
+          "forwarded_ratio": 1.0,
+          "tokens_per_min": 67281,
+          "segment_recall": 1.0,
+          "clean_pick_rate": 0.8814,
+          "picks_per_captured_segment": 30.67,
+          "sharpness_vs_best": 0.671,
+          "capture_latency_ms": {
+            "n": 24,
+            "mean": 0.0,
+            "p50": 0.0,
+            "p90": 0.0,
+            "p95": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          }
+        }
+      }
+    }
+  }
+}
