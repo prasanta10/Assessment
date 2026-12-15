@@ -24,6 +24,10 @@ With the GPU idle, the larger `Qwen3.6-35B-A3B-FP8` was benchmarked against the 
 Anyone without such a machine can plug in their own API key (Gemini, Groq, OpenAI, Claude) or run the
 offline mock backend; see the README.
 
+**Live demo.** For the live recording, speech recognition also ran on that GPU: Whisper large-v3-turbo,
+served by a second vLLM instance (Section 8). All benchmark figures below use the default on-device
+recogniser (Moonshine on the laptop CPU) and were measured before the live-session fixes of Section 8.
+
 ### Results at a glance
 
 | Criterion | Target | Measured (`Qwen3-VL-8B-Instruct-FP8`, idle GPU) |
@@ -142,16 +146,19 @@ SILENCE ─(3 frames ≥ 0.5)─▶ SPEECH ─(96 ms < 0.35)─▶ PAUSED ─(en
 * *PAUSED* is a **speculative** end of turn, reached after 96 ms of silence. *ENDED* is the confirmed
   endpoint. A *RESUMED* transition lets the turn manager discard a speculative answer if the user keeps
   talking (Section 5).
-* **Semantic endpointing.** The transcript computed at the pause carries punctuation (Moonshine
-  punctuates), and that sets the endpoint:
+* **Semantic endpointing.** The transcript computed at the pause sets the endpoint:
 
-  | Transcript ends with | Example | Endpoint |
+  | Transcript | Example | Endpoint |
   |---|---|---|
-  | `?`, `!` or `.` (four or more words) | a complete sentence | **300 ms** |
-  | a comma, or a dangling word | "know is,", "the", "and" | **800 ms** |
+  | ends with `?` or `!` (two or more words), or `.` (four or more words) | "What's up?", a full sentence | **300 ms** |
+  | an unpunctuated question or request that does not end on a dangling word | "are you shy", "what is this" | **300 ms** |
+  | a standalone greeting or thanks | "Hello", "Thank you" | **300 ms** |
+  | ends with a comma or a dangling word | "know is,", "the", "what color is", "tell me" | **800 ms** |
   | anything else | no opinion | **420 ms** (default) |
 
-  Very short complete-looking fragments ("Look at this.") get no shortening.
+  Short statements ("Look at this.", "Okay.") get no shortening: they often open a longer turn. The
+  question and greeting rules were added after live sessions (Section 8), where real speech often reached
+  the recogniser without final punctuation.
 * *Barge-in mode.* While the agent is talking, onset needs a higher probability (0.6) but only 64 ms, which
   makes detection faster and resists echo.
 
@@ -170,6 +177,10 @@ it runs during the pause, before the endpoint is confirmed. Its result is cached
 audio seen, so a confirmed endpoint with no new speech reuses the transcript at zero cost. A guard removes
 seq2seq repetition loops.
 
+On real speech from the laptop's far-field microphone, Moonshine-base made more mistakes than on these
+synthetic voices. An optional `openai` backend therefore sends each utterance to any OpenAI-compatible
+transcription endpoint: Whisper large-v3-turbo on the GPU host, Groq or OpenAI (Section 8).
+
 **VAD evaluation** (`bench/bench_vad.py`). The test signal is a 130 s stream: 36 turns in 3 voices at
 varied speaking rates, 8 of them containing a deliberate 250–450 ms hesitation, plus clicks and keyboard
 bursts in the gaps. It was mixed with white noise and replayed frame by frame through the same code as the
@@ -177,18 +188,18 @@ server, with semantic endpointing done by the real ASR at each pause:
 
 | SNR | Frame P / R (raw Silero) | Turn recall | False alarms | Splits (hesitation / plain) | End-of-turn p50 |
 |---|---|---|---|---|---|
-| clean | 0.99 / 0.98 | 100 % | 0 | 3 / 0 | 331 ms |
-| 20 dB | 0.99 / 0.97 | 100 % | 0 | 2 / 0 | 347 ms |
-| 10 dB | 0.99 / 0.93 | 100 % | 0 | 3 / 0 | 342 ms |
-| 5 dB | 0.99 / 0.92 | 100 % | 0 | 3 / 0 | 326 ms |
-| *energy VAD, 10 dB* | 1.00 / 0.24 | 94 % | 0 | 7 / 10 | — |
+| clean | 0.99 / 0.97 | 100 % | 0 | 1 / 0 | 338 ms |
+| 20 dB | 0.99 / 0.96 | 100 % | 0 | 2 / 0 | 339 ms |
+| 10 dB | 0.99 / 0.93 | 100 % | 0 | 2 / 0 | 322 ms |
+| 5 dB | 0.99 / 0.91 | 100 % | 0 | 0 / 0 | 326 ms |
+| *energy VAD, 10 dB* | 1.00 / 0.23 | 94 % | 0 | 7 / 6 | — |
 
 How to read this table:
 - Silero keeps 100 % turn recall with **zero false alarms down to 5 dB SNR**. The adaptive energy baseline
   fires on clicks when the audio is clean and collapses at 10 dB.
-- Semantic endpointing ends turns **about 110 ms sooner** than a fixed 420 ms endpoint (≈330 vs ≈450 ms
-  after the true end of speech).
-- It also splits fewer hesitation turns than the fixed endpoint at 10 and 5 dB (3 vs 5).
+- Semantic endpointing ends turns **about 115 ms sooner** than a fixed 420 ms endpoint (≈320–340 vs
+  ≈440–460 ms after the true end of speech).
+- It also splits fewer hesitation turns than the fixed endpoint: 5 vs 12 across the four noise levels.
 - The remaining splits come from fragments that genuinely sound complete. In the live system the barge-in
   path recovers them: the premature answer is cut off and both halves stay in the conversation history.
 - Onset is confirmed about 100 ms after speech starts (64 ms in barge-in mode).
@@ -443,10 +454,64 @@ Adding it up, playback stops about **72 ms after the user's first syllable**, we
 * **Clean-machine check:** GitHub Actions CI runs `make setup`, `make lint` (ruff) and `make test` on a fresh
   Ubuntu runner for every push. The same steps were run in a clean container limited to 2 CPU cores.
 
-## 8. Limitations and next steps
+## 8. Hardening from live sessions
+
+The benchmarks drive the agent from a lightweight scripted client. Using the real browser client live,
+with a person speaking into the laptop microphone while recording the screen, exposed problems the
+benchmarks did not. They were fixed and re-tested on 15 December.
+
+**Where live turns went over 500 ms.** The per-turn logs showed two causes.
+
+| Cause | What the logs showed | Fix |
+|---|---|---|
+| End-of-turn wait | Live transcripts were often unpunctuated ("are you shy") or short ("What's up?"). The hint then had no opinion (420 ms wait) or wrongly said "unfinished": "what is this" waited 800 ms. | The rules in Section 3: short questions, unpunctuated questions and requests, and greetings count as finished; a trailing "this" or "that" is the object of a question. Those turns now wait 300 ms. On `bench_vad` the end-of-turn p50 fell to 322–339 ms (from 334–343 ms) with fewer hesitation splits (5 vs 7 of 32). |
+| CPU contention | First-clause TTS took 225–280 ms while the browser, the camera and the screen recorder shared the laptop CPU, against 42 ms p50 in the benchmark. | ONNX Runtime thread pools capped: Piper at 4 threads (it used the library default), Moonshine at 2 (was 4). |
+
+Effect of the thread caps, with other processes spinning on the CPU to imitate the browser and recorder:
+
+| p50 / p90 (ms) | Idle CPU | 6 busy processes | 10 busy processes |
+|---|---|---|---|
+| Piper first clause, library default | 103 / 145 | 321 / 355 | 287 / 421 |
+| **Piper first clause, 4 threads** | **61 / 66** | **105 / 115** | **147 / 195** |
+| Moonshine, 2.2 s question, 4 threads | 85 / 93 | 167 / 192 | 329 / 499 |
+| **Moonshine, 2.2 s question, 2 threads** | **82 / 86** | **129 / 137** | **216 / 236** |
+
+End to end, the old settings with 6 busy processes gave a TTFAB p50 of 663 ms (21 turns, 1 under 500 ms):
+on a laptop, the CPU left over by the browser and the recorder matters as much as the model. The full
+end-to-end benchmark has not yet been repeated with the new settings.
+
+**Speech recognition on the GPU (optional).** Moonshine-base is small. On the far-field laptop microphone
+it produced transcripts such as "any here we properly" for "can you hear me properly". The new `openai`
+backend sends each utterance, as WAV over one keep-alive connection, to an OpenAI-compatible transcription
+endpoint. Whisper large-v3-turbo runs on the same GPU as the VLM in a second vLLM instance
+(`deploy/vllm/serve_asr.sh`, about 8 GB). On the same audio:
+
+| | Moonshine-base (laptop CPU, 2 threads) | Whisper large-v3-turbo (GPU, over the SSH tunnel) |
+|---|---|---|
+| Latency p50, 1–4 s questions | 61–67 ms on an idle CPU, rising under load | 64–70 ms, independent of laptop load |
+| With room noise at 5 dB SNR | "What is ranging in this box?", "To stride everything you can see…" | both correct |
+
+The live demo used this backend. Moonshine stays the default so the project runs without a GPU, and the
+same backend works with Groq's or OpenAI's Whisper and the user's own key.
+
+**Other fixes from live use.**
+- **Missing timing on short answers.** A short speculative answer could be fully synthesised before the
+  endpoint. The turn was then recorded before its held audio left the outbound writer, so it had no TTFAB.
+  The turn is now recorded after the first packet is sent (with a regression test).
+- **Stale web client.** Browsers cached the old page because the server sent no cache headers. The page
+  and its scripts are now served with `Cache-Control: no-cache`.
+- **Speaker echo.** Through laptop speakers, leftover echo of the agent's voice triggered false barge-ins.
+  Headphones avoid it (Section 9).
+- **Web client.** It was redesigned around the measurements: an agent-state indicator driven by the
+  microphone and playback levels, a TTFAB gauge against the 500 ms budget, a per-turn latency chart and
+  session statistics. Its animation is capped at 30 fps to leave the CPU to the agent.
+
+## 9. Limitations and next steps
 
 * **Transport:** WebSocket over TCP is ideal on a LAN but suffers head-of-line blocking on lossy links. A
   WebRTC/Opus transport (e.g. aiortc) would fit behind the same `Outbound` and reader interfaces.
+* **Speech recognition by default:** the on-device Moonshine-base model is fast but makes mistakes on
+  far-field, accented, conversational speech. Use the Whisper backend when a GPU or an API key is available.
 * **Acoustic echo:** echo cancellation is left to the browser. Through laptop speakers, leftover echo of the
   agent's own voice can pass the barge-in threshold, and the agent stops mid-answer (seen in live testing;
   headphones avoid it). A fix that keeps the 150 ms stop: pause playback at the onset, cancel only once the

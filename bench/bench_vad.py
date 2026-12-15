@@ -20,7 +20,7 @@ import time
 import numpy as np
 
 from common import save, summarize, table
-from voiceagent.audio.asr import load_engine
+from voiceagent.audio.asr import engine_from_settings
 from voiceagent.audio.vad import Endpointer, SileroVAD, VadState
 from voiceagent.config import Settings
 from voiceagent.dialogue.context import is_complete_utterance
@@ -163,7 +163,7 @@ def main():
     ap.add_argument("--no-asr-hint", action="store_true", help="fixed endpoint (skip the semantic end-of-turn hint)")
     args = ap.parse_args()
     cfg = Settings.from_env()
-    asr = None if args.no_asr_hint else load_engine(cfg.asr_backend, cfg.models_dir, cfg.asr_threads)
+    asr = None if args.no_asr_hint else engine_from_settings(cfg)
     vad = SileroVAD(cfg.model_path(cfg.vad_model))
     print("building stream…")
     clean, segs, turns = build_stream()

@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .audio.asr import load_engine
+from .audio.asr import engine_from_settings
 from .audio.pipeline import AudioPipeline
 from .audio.vad import SileroVAD
 from .config import Settings
@@ -60,8 +60,8 @@ class Resources:
         self.cfg = cfg
         t0 = time.perf_counter()
         self.vad = SileroVAD(cfg.model_path(cfg.vad_model))
-        self.asr = load_engine(cfg.asr_backend, cfg.models_dir, cfg.asr_threads)
-        self.tts = make_tts(cfg.tts_backend, cfg.models_dir, cfg.tts_voice, cfg.tts_length_scale)
+        self.asr = engine_from_settings(cfg)
+        self.tts = make_tts(cfg.tts_backend, cfg.models_dir, cfg.tts_voice, cfg.tts_length_scale, cfg.tts_threads)
         self.llm = make_backend(cfg)
         # single-worker executors keep per-model calls ordered and avoid oversubscription
         self.asr_executor = ThreadPoolExecutor(1, thread_name_prefix="asr")

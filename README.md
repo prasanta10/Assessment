@@ -43,7 +43,8 @@ everything else.
 > separate workstation with an NVIDIA RTX PRO 6000 Blackwell GPU (96 GB)**. Headline numbers were taken
 > while that GPU was otherwise idle; a run while another user's jobs kept it at 100 % is reported too
 > (p50 426 ms, p95 499 ms). A larger model, `Qwen3.6-35B-A3B-FP8`, was slower and less accurate on the same
-> tests, so the 8B model is the default.
+> tests, so the 8B model is the default. In the **live demo recording, speech recognition also ran on that
+> GPU** (Whisper large-v3-turbo); the benchmarks use the default on-device recogniser (Moonshine, laptop CPU).
 >
 > **You do not need that hardware.** Use your own API key (Gemini, OpenAI, Groq, Claude, …), any
 > OpenAI-compatible server, or the offline mock. Latency then depends on where the model runs.
@@ -96,6 +97,20 @@ Claude uses the official Anthropic SDK instead:
 VA_LLM_BACKEND=anthropic
 ANTHROPIC_API_KEY=your-key
 VA_ANTHROPIC_MODEL=claude-haiku-5-5   # optional: lower latency than the default claude-opus-5-5
+```
+
+### Better speech recognition (optional)
+
+Speech recognition runs on the laptop CPU by default (Moonshine, no setup). It is fast, but on a far-field
+laptop microphone and accented speech it makes mistakes. Any OpenAI-compatible transcription endpoint can
+replace it, for example Whisper large-v3-turbo on your GPU host
+([`deploy/vllm/serve_asr.sh`](deploy/vllm/serve_asr.sh), about 8 GB next to the VLM) or Groq with your key:
+
+```ini
+VA_ASR_BACKEND=openai
+VA_ASR_BASE_URL=http://<gpu-host>:8001/v1        # Groq: https://api.groq.com/openai/v1
+VA_ASR_MODEL=openai/whisper-large-v3-turbo        # Groq: whisper-large-v3-turbo
+VA_ASR_API_KEY=your-key                           # hosted APIs only
 ```
 
 Every setting is documented in [`src/voiceagent/config.py`](src/voiceagent/config.py) and can be set as a
@@ -207,13 +222,14 @@ web/                      browser client (app.js, AudioWorklets, UI)
 bench/                    one benchmark per phase, report generator, demo renderer
 tests/                    pytest suite: units, backends against fake servers, real-model end-to-end
 results/                  raw benchmark results (JSON) behind docs/RESULTS.md
-deploy/vllm/serve.sh      GPU server launch script
+deploy/vllm/              GPU server launch scripts: the VLM (serve.sh) and optional Whisper ASR (serve_asr.sh)
 scripts/                  model download, headless-browser check
 ```
 
 ## Limitations
 
-* Speech recognition and synthesis are English-only CPU models. Piper's voice is clear but not expressive.
+* Speech recognition and synthesis are English-only. The default CPU recogniser makes mistakes on far-field,
+  accented speech (use the Whisper backend when you can), and Piper's voice is clear but not expressive.
 * Echo cancellation is the browser's. Through laptop speakers, leftover echo of the agent's own voice can
   trigger a false barge-in, so use headphones.
 * Endpointing is acoustic plus a punctuation heuristic. Fragments that sound complete ("Look at this.") can

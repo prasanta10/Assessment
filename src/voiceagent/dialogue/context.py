@@ -90,26 +90,47 @@ class Conversation:
 
 _STRONG_DANGLING = {"and", "or", "but", "so", "because", "the", "a", "an", "to", "of", "with", "um", "uh", "my", "your"}
 _WEAK_DANGLING = _STRONG_DANGLING | {"is", "are", "what", "which", "this", "that", "in", "on", "at", "for", "if", "like"}
+# Utterances that open like a question or a request for an answer. Live ASR often drops the final
+# punctuation on these, and then a trailing "this"/"that"/"it" is the object, not a dangling word.
+_ASKING = {
+    "what", "what's", "whats", "which", "who", "who's", "whose", "where", "where's", "when", "why", "how", "how's",
+    "can", "could", "would", "will", "should", "is", "are", "am", "was", "were", "do", "does", "did", "have", "has",
+    "read", "describe", "tell", "count", "name", "identify", "explain",
+}
+_OPEN_END = _STRONG_DANGLING | {"is", "are", "was", "were", "what", "which", "who", "in", "on", "at", "for", "if",
+                                "like", "about", "from", "by", "than"}
+_ME_CONTINUES = {"tell", "show", "give", "let", "teach", "remind"}  # "tell me ..." goes on; "hear me" does not
+_DEICTIC = {"this", "that", "it", "these", "those", "here", "there"}
+# Whole utterances that are finished on their own (greetings, thanks). "Okay" and "yes" are not
+# here: they often open a longer turn ("Okay, so ...").
+_STANDALONE = {"hello", "hi", "hey", "hello there", "hi there", "hey there", "good morning", "good afternoon",
+               "good evening", "thanks", "thank you", "thanks a lot", "thank you so much", "bye", "goodbye", "bye bye"}
 
 
 def is_complete_utterance(text: str) -> bool | None:
-    """Cheap semantic end-of-turn hint from the ASR text (which carries punctuation).
+    """Cheap semantic end-of-turn hint from the ASR text.
 
     True = sounds finished (shorten the endpoint), False = clearly mid-sentence (extend it),
-    None = no opinion. Very short "complete" fragments ("Look at this.") are often a prelude,
-    so they get no shortening.
+    None = no opinion. Short statements ("Look at this.") are often a prelude, so they get no
+    shortening; questions are not ("What's up?").
     """
     t = text.strip().lower()
     words = t.rstrip(".,;:!?-\u2026 ").split()
     if not words:
         return None
     last = words[-1]
+    if " ".join(words) in _STANDALONE and not t.endswith((",", "-", "...", "\u2026")):
+        return True
     if t.endswith((",", "-", "...", "\u2026")):
         return False
     if t.endswith(("?", "!")):
-        return True if len(words) >= 4 else None
+        return True if len(words) >= 2 else None
     if t.endswith("."):
         if last in _STRONG_DANGLING:
             return False
         return True if len(words) >= 4 else None
+    if words[0] in _ASKING:  # unpunctuated question or request
+        if last in _OPEN_END or (last == "me" and len(words) > 1 and words[-2] in _ME_CONTINUES):
+            return False
+        return True if len(words) >= 3 or last in _DEICTIC else None
     return False if last in _WEAK_DANGLING else None

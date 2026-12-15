@@ -6,6 +6,10 @@
   end-of-turn is confirmed.
 * ``nemo-streaming``: cache-aware streaming FastConformer transducer (80 ms chunks),
   decodes continuously while the user speaks.
+* ``openai``: any OpenAI-compatible ``/audio/transcriptions`` endpoint, e.g. Whisper
+  large-v3-turbo served by vLLM on the GPU host (``deploy/vllm/serve_asr.sh``), Groq or OpenAI.
+  Much more accurate than the CPU models on real (far-field, accented) speech, and it frees
+  the laptop CPU; it needs the network round trip, which is hidden the same way.
 
 The :class:`Utterance` object is what the rest of the system sees. It caches the
 transcript by "voiced audio length" so that a confirmed end-of-turn reuses the
@@ -15,8 +19,11 @@ speculative transcript when nothing was said in between (zero extra ASR latency)
 from __future__ import annotations
 
 import asyncio
+import io
 import logging
+import os
 import re
+import wave
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -116,6 +123,48 @@ class _OfflineSession:
         return self.snapshot()
 
 
+class OpenAITranscriptionEngine(ASREngine):
+    """Remote, non-streaming ASR through an OpenAI-compatible transcription API."""
+
+    streaming = False
+
+    def __init__(self, base_url: str, model: str, api_key: str | None = None, language: str = "en",
+                 timeout_s: float = 10.0):
+        import httpx
+
+        if not base_url:
+            raise ValueError("VA_ASR_BASE_URL must be set for the 'openai' ASR backend")
+        self.name = f"openai:{model.rsplit('/', 1)[-1]}"
+        self.model, self.language = model, language
+        self.url = base_url.rstrip("/") + "/audio/transcriptions"
+        headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+        # one keep-alive connection, reused for every request (no TCP/TLS setup per utterance)
+        self.http = httpx.Client(timeout=timeout_s, headers=headers)
+
+    def transcribe(self, audio: np.ndarray) -> str:
+        if len(audio) < 1600:  # < 0.1 s: nothing to transcribe
+            return ""
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(16000)
+            w.writeframes((np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes())
+        try:
+            r = self.http.post(self.url, files={"file": ("utterance.wav", buf.getvalue(), "audio/wav")},
+                               data={"model": self.model, "language": self.language, "temperature": "0",
+                                     "response_format": "json"})
+            r.raise_for_status()
+            text = r.json().get("text", "")
+        except Exception as e:  # an unreachable ASR server must not break the session
+            log.warning("transcription failed: %s", e)
+            return ""
+        return clean_transcript(text, len(audio) / 16000)
+
+    def create_session(self):
+        return _OfflineSession(self)
+
+
 class NemoStreamingEngine(ASREngine):
     streaming = True
 
@@ -188,6 +237,14 @@ class MockEngine(ASREngine):
                 return eng.text
 
         return _S()
+
+
+def engine_from_settings(cfg) -> ASREngine:
+    """Build the configured ASR engine from :class:`~voiceagent.config.Settings`."""
+    if cfg.asr_backend == "openai":
+        return OpenAITranscriptionEngine(cfg.asr_base_url, cfg.asr_model, os.environ.get(cfg.asr_api_key_env),
+                                         cfg.asr_language)
+    return load_engine(cfg.asr_backend, cfg.models_dir, cfg.asr_threads)
 
 
 def load_engine(backend: str, models_dir: str | Path, threads: int = 4) -> ASREngine:

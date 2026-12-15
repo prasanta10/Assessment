@@ -61,8 +61,12 @@ class Settings:
     bargein_min_speech_ms: int = 64
 
     # ---- ASR ----------------------------------------------------------------
-    asr_backend: str = "moonshine-base"  # moonshine-base | moonshine-tiny | nemo-streaming
-    asr_threads: int = 4
+    asr_backend: str = "moonshine-base"  # moonshine-base | moonshine-tiny | nemo-streaming | openai
+    asr_threads: int = 2  # 2 matches 4 on an idle CPU and is much faster when the CPU is busy
+    asr_base_url: str = ""  # openai backend: OpenAI-compatible server, e.g. vLLM serving Whisper (serve_asr.sh)
+    asr_model: str = "openai/whisper-large-v3-turbo"  # openai backend (Groq: whisper-large-v3-turbo)
+    asr_api_key_env: str = "VA_ASR_API_KEY"  # name of the env var holding the key, if the server needs one
+    asr_language: str = "en"
     asr_partial_interval_ms: int = 700  # 0 disables live partial transcripts
 
     # ---- VLM ----------------------------------------------------------------
@@ -84,6 +88,7 @@ class Settings:
     tts_backend: str = "piper"  # piper | mock
     tts_voice: str = "tts/en_US-lessac-medium.onnx"
     tts_length_scale: float = 1.0
+    tts_threads: int = 4  # ONNX Runtime threads; 0 = library default (much slower under CPU load)
     first_chunk_max_words: int = 4  # flush the first clause early for low TTFAB
     chunk_max_words: int = 24
     audio_out_slice_ms: int = 80
@@ -136,5 +141,5 @@ class Settings:
 
     def public(self) -> dict:
         """Settings that are safe to show in the UI (no secrets, no private URLs)."""
-        hidden = {"llm_base_url", "llm_api_key_env", "system_prompt", "llm_extra_body", "models_dir", "runs_dir"}
+        hidden = {"llm_base_url", "llm_api_key_env", "asr_base_url", "asr_api_key_env", "system_prompt", "llm_extra_body", "models_dir", "runs_dir"}
         return {k: v for k, v in dataclasses.asdict(self).items() if k not in hidden}

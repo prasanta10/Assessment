@@ -148,7 +148,18 @@ def test_completeness_hint():
     assert is_complete_utterance("Can you tell me what the") is False
     assert is_complete_utterance("So what I want to know is,") is False
     assert is_complete_utterance("show me the um") is False
-    assert is_complete_utterance("tell me about it") is None
+    assert is_complete_utterance("tell me about it") is True  # a request, even without punctuation
+    # live ASR often drops punctuation on short questions; these are finished, not dangling
+    assert is_complete_utterance("What's up?") is True
+    assert is_complete_utterance("What is this") is True
+    assert is_complete_utterance("Can you read what is written here") is True
+    assert is_complete_utterance("What color is") is False
+    assert is_complete_utterance("Can you tell me") is False  # "tell me ..." usually continues
+    assert is_complete_utterance("Can you listen to me") is True
+    assert is_complete_utterance("Look at this") is False  # a statement prelude keeps the long wait
+    assert is_complete_utterance("What?") is None
+    assert is_complete_utterance("Hello.") is True and is_complete_utterance("thank you") is True
+    assert is_complete_utterance("Hello,") is False and is_complete_utterance("Okay.") is None
 
 
 def test_summarize_percentiles():

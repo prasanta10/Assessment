@@ -12,14 +12,25 @@ log = logging.getLogger(__name__)
 
 
 class PiperTTS:
-    """Piper (VITS, ONNX) on CPU: ~0.04 real-time factor, ~60 ms for a 6-word clause."""
+    """Piper (VITS, ONNX) on CPU: ~0.04 real-time factor, ~60 ms for a short first clause.
 
-    def __init__(self, model_path: str | Path, length_scale: float = 1.0):
+    ``threads`` caps ONNX Runtime's intra-op pool. Piper's default (one thread per core) is
+    slower even on an idle CPU, and about 3x slower when the browser and a screen recorder
+    compete for the cores (first clause: 61 vs 103 ms idle, 105 vs 321 ms under load).
+    """
+
+    def __init__(self, model_path: str | Path, length_scale: float = 1.0, threads: int = 4):
+        import onnxruntime as ort
         from piper_tts import PiperVoice, SynthesisConfig
 
         if not Path(model_path).exists():
             raise FileNotFoundError(f"Piper voice not found at {model_path}; run `make models`")
         self.voice = PiperVoice.load(str(model_path))
+        if threads > 0:
+            so = ort.SessionOptions()
+            so.intra_op_num_threads = threads
+            so.inter_op_num_threads = 1
+            self.voice.session = ort.InferenceSession(str(model_path), sess_options=so, providers=["CPUExecutionProvider"])
         self.sample_rate = int(self.voice.config.sample_rate)
         self._cfg = SynthesisConfig(length_scale=length_scale)
         self.name = f"piper:{Path(model_path).stem}"
@@ -56,10 +67,10 @@ class MockTTS:
         return None
 
 
-def make_tts(backend: str, models_dir: str | Path, voice: str, length_scale: float = 1.0):
+def make_tts(backend: str, models_dir: str | Path, voice: str, length_scale: float = 1.0, threads: int = 4):
     if backend == "mock":
         return MockTTS()
     if backend == "piper":
         p = Path(voice)
-        return PiperTTS(p if p.is_absolute() else Path(models_dir) / p, length_scale)
+        return PiperTTS(p if p.is_absolute() else Path(models_dir) / p, length_scale, threads)
     raise ValueError(f"unknown tts_backend {backend!r} (piper | mock)")
