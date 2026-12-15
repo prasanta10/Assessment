@@ -22,9 +22,9 @@ import time
 from dataclasses import dataclass
 
 import numpy as np
-from common import ROOT, save, summarize, table
 from PIL import Image, ImageDraw
 
+from common import ROOT, save, summarize, table
 from voiceagent.sim.assets import camera_frame, render_scene
 from voiceagent.vision.frame_filter import FrameFilter, analyze, zmad
 from voiceagent.vision.pipeline import prepare_image
@@ -116,7 +116,7 @@ def run_policies(frames: list[Frame], ff_kwargs: dict | None = None):
     # ours
     ff = FrameFilter(**(ff_kwargs or {}))
     picks, t_dec = [], []
-    for i, a in enumerate(analyses):
+    for a in analyses:
         c0 = time.perf_counter()
         kf = ff.step(a)
         t_dec.append((time.perf_counter() - c0) * 1000)

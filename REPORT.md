@@ -435,15 +435,21 @@ Adding it up, playback stops about **72 ms after the user's first syllable**, we
   first text delta reached the UI before the turn's transcript.
 * **Benchmarks:** one script per phase, with JSON results in `results/`, aggregated into
   `docs/RESULTS.md` by `make report`. A scripted simulation session is rendered to MP4 by
-  `make demo-video`.
+  `make demo-video`, or fully offline with the mock VLM by `make demo-mock`.
 * **Setup:** `make setup` (uv plus model download), `make run`, Docker and Compose (with an optional vLLM
   GPU profile), `deploy/vllm/serve.sh` for the GPU server, and `.env.example` with presets for every
   provider.
+* **Clean-machine check:** GitHub Actions CI runs `make setup`, `make lint` (ruff) and `make test` on a fresh
+  Ubuntu runner for every push. The same steps were run in a clean container limited to 2 CPU cores.
 
 ## 8. Limitations and next steps
 
 * **Transport:** WebSocket over TCP is ideal on a LAN but suffers head-of-line blocking on lossy links. A
   WebRTC/Opus transport (e.g. aiortc) would fit behind the same `Outbound` and reader interfaces.
+* **Acoustic echo:** echo cancellation is left to the browser. Through laptop speakers, leftover echo of the
+  agent's own voice can pass the barge-in threshold, and the agent stops mid-answer (seen in live testing;
+  headphones avoid it). A fix that keeps the 150 ms stop: pause playback at the onset, cancel only once the
+  speech contains words that are not an echo of the reply being played, and otherwise resume.
 * **Endpointing:** acoustic plus punctuation only. A small learned turn-detection model could cut the
   300–420 ms end-of-turn wait further without more false endpoints.
 * **TTS:** Piper is fast but not expressive. A streaming neural TTS on the GPU server would improve quality

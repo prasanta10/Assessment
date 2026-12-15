@@ -1,11 +1,37 @@
-.venv/
-__pycache__/
-*.pyc
-.pytest_cache/
+# --- secrets: copy .env.example to .env; never commit real keys or hosts -------------
 .env
+.env.*
+!.env.example
+
+# --- downloaded by `make setup` (scripts/download_models.py) -------------------------
 models/
+*.part
+
+# --- runtime output ------------------------------------------------------------------
+# per-session turn logs (JSONL) and server logs
 runs/
-results/server.log
+logs/
+*.log
+# `make demo-mock` output (the committed demo video uses the real VLM)
 docs/*-mock.mp4
 docs/*-mock.json
-*.part
+
+# --- Python / tooling ----------------------------------------------------------------
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# --- editors / OS --------------------------------------------------------------------
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db

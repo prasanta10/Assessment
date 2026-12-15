@@ -22,10 +22,10 @@ from pathlib import Path
 
 import numpy as np
 import soxr
-from common import ROOT, agent_server, health
-from eval_cases import FPS, image_for
 from PIL import Image, ImageDraw, ImageFont
 
+from common import ROOT, agent_server, health
+from eval_cases import FPS, image_for
 from voiceagent.sim.assets import camera_frame, speech
 from voiceagent.sim.client import SimClient, clock
 
@@ -141,7 +141,7 @@ def render(rec: dict, out: Path, label: str) -> None:
     frames = [(t - t0, j) for t, j in rec["frames"]]
     events = [(t - t0, m) for t, m in rec["events"]]
     obs = rec["obs"]
-    f_title, f_txt, f_small, f_big = font(22, True), font(17), font(14), font(30, True)
+    f_title, f_txt, f_small = font(22, True), font(17), font(14)
     kf_imgs = {}
     for t, m in rec["keyframes"]:
         kf_imgs[m["id"]] = (t - t0, Image.open(io.BytesIO(__import__("base64").b64decode(m["thumb"]))).convert("RGB").resize((112, 84)))

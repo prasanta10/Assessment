@@ -40,7 +40,7 @@ class SileroVAD:
         self.session = ort.InferenceSession(str(model_path), sess_options=so, providers=["CPUExecutionProvider"])
         self._sr = np.array(16000, dtype=np.int64)
 
-    def new_stream(self) -> "VadStream":
+    def new_stream(self) -> VadStream:
         return VadStream(self)
 
 

@@ -87,8 +87,11 @@ def save(name: str, payload: dict) -> Path:
 
 
 def table(rows: list[list], headers: list[str]) -> str:
-    w = [max(len(str(x)) for x in col) for col in zip(headers, *rows)]
-    line = lambda r: "| " + " | ".join(str(x).ljust(n) for x, n in zip(r, w)) + " |"
+    w = [max(len(str(x)) for x in col) for col in zip(headers, *rows, strict=False)]
+
+    def line(r) -> str:
+        return "| " + " | ".join(str(x).ljust(n) for x, n in zip(r, w, strict=False)) + " |"
+
     return "\n".join([line(headers), "|" + "|".join("-" * (n + 2) for n in w) + "|", *map(line, rows)])
 
 

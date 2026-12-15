@@ -61,7 +61,7 @@ def safe_extract(tar: tarfile.TarFile, dest: Path) -> None:
         target = (dest / m.name).resolve()
         if not target.is_relative_to(root) or m.issym() or m.islnk():
             raise RuntimeError(f"refusing unsafe archive member {m.name}")
-    tar.extractall(dest)
+    tar.extractall(dest, filter="data")  # stdlib filter as a second line of defence
 
 
 def main() -> int:

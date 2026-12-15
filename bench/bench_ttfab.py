@@ -21,9 +21,9 @@ import asyncio
 import re
 
 import numpy as np
+
 from common import agent_server, health, save, summarize, table
 from eval_cases import CASES, FPS, grade, render_timeline
-
 from voiceagent.sim.assets import speech
 from voiceagent.sim.client import SimClient, clock
 
@@ -70,7 +70,7 @@ async def run_case(c: SimClient, case, voice: str, seed: int) -> dict:
         if not await c.wait_first_audio(obs, timeout=20):
             raise TimeoutError("no audio")
         await c.wait_turn_done(obs, timeout=45)
-    except (asyncio.TimeoutError, TimeoutError) as e:
+    except TimeoutError as e:
         cam.cancel()
         rec["error"] = repr(e)
         return rec
@@ -114,7 +114,9 @@ async def main_async(args):
                       f"VLM {rec.get('llm_ttft_ms') or 0:6.1f}  {ok} | {rec.get('transcript', '')!r} -> {rec.get('answer', rec.get('error', ''))[:90]!r}")
         # transport RTT under load
         rtts = []
-        pongs = lambda: sum(1 for _, m in c.events if m.get("type") == "pong")
+        def pongs() -> int:
+            return sum(1 for _, m in c.events if m.get("type") == "pong")
+
         for _ in range(20):
             t0, n0 = clock(), pongs()
             await c.send_json({"type": "ping", "t": t0})

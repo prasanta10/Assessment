@@ -13,8 +13,8 @@ import asyncio
 import json
 import time
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Callable
 
 import numpy as np
 import websockets
@@ -40,7 +40,7 @@ class SaidUtterance:
 class Mic:
     """Continuous 16 kHz microphone. ``say()`` injects speech into the stream."""
 
-    def __init__(self, send: Callable[[bytes], "asyncio.Future"], noise_dbfs: float = -60.0, seed: int = 0):
+    def __init__(self, send: Callable[[bytes], asyncio.Future], noise_dbfs: float = -60.0, seed: int = 0):
         self._send = send
         self._queue: list[tuple[np.ndarray, int, int, SaidUtterance]] = []
         self._cur: tuple[np.ndarray, int, int, SaidUtterance] | None = None

@@ -67,7 +67,7 @@ class Response:
         self.error: str | None = None
 
     # ---- lifecycle ------------------------------------------------------------------
-    def start(self) -> "Response":
+    def start(self) -> Response:
         self.m.mark("response_start")
         self.task = asyncio.create_task(self._run(), name=f"response-{self.turn_id}")
         return self

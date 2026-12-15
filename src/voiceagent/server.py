@@ -10,7 +10,6 @@ import asyncio
 import json
 import logging
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
@@ -63,7 +62,7 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
                 await ws.close(code=1002, reason="expected hello")
                 return
             await run_session(ws, app.state.res, hello)
-        except (WebSocketDisconnect, asyncio.TimeoutError, json.JSONDecodeError):
+        except (TimeoutError, WebSocketDisconnect, json.JSONDecodeError):
             pass
         except RuntimeError as e:  # send after close during shutdown
             log.debug("websocket closed: %s", e)

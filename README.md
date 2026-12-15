@@ -1,36 +1,126 @@
 # Real-Time Multimodal Voice Agent
 
-A streaming voice assistant that **sees through your webcam and talks back while you are still
-in the conversation**. Webcam frames and microphone audio stream continuously to the server over one
-WebSocket. Speech is endpointed by a neural VAD, transcribed on the CPU, and answered by a
-vision-language model. The reply is synthesised and streamed back clause by clause, and it can be
-interrupted mid-sentence.
+A voice assistant that **sees through your webcam and answers out loud, fast enough to feel like a
+conversation**. Camera frames and microphone audio stream to the server over a single WebSocket. The agent
+detects when you stop talking, asks a vision-language model (VLM) about what it hears and sees, and speaks
+the answer clause by clause. It stops immediately when you interrupt.
 
-| Target | Result (real VLM) | How |
+* **Full technical report:** [REPORT.md](REPORT.md) covers design decisions, trade-offs and measurements.
+* **Every benchmark table:** [docs/RESULTS.md](docs/RESULTS.md), generated from [`results/`](results).
+
+## Demo
+
+[**docs/demo-simulation.mp4**](docs/demo-simulation.mp4) (30 s) is a scripted session against the real VLM.
+A camera pans between scenes while a voice asks three questions, interrupts a long answer, and then asks
+about something that is no longer on screen. Every number shown in the video was measured during that
+session.
+
+The demo is reproducible with one command, with or without a GPU (see [Reproduce](#reproduce-the-results)):
+
+```bash
+make demo-mock    # fully offline: mock VLM, real speech/vision pipeline  -> docs/demo-simulation-mock.mp4
+make demo-video   # with the VLM configured in .env                        -> docs/demo-simulation.mp4
+```
+
+## Results
+
+Measured with `Qwen3-VL-8B-Instruct-FP8` (self-hosted, see the disclosure below) and a laptop CPU for
+everything else.
+
+| Requirement | Target | Result | How |
+|---|---|---|---|
+| Time to first audio byte after the user stops talking | < 500 ms | **p50 355 ms, p95 436 ms**; 96.8 % of 63 turns under 500 ms | speculative turn start, first-clause TTS, KV-cache pre-warming |
+| Barge-in: playback stops | < 150 ms | **72 ms** from the user's first syllable; 0 late audio packets | priority control lane, turn-tagged audio, client buffer flush |
+| Barge-in: generation cancelled | < 150 ms | **0.14 ms** after detection | cancelling the response closes the VLM stream |
+| Speech detection | precise | 100 % turn recall, 0 false alarms down to 5 dB SNR | Silero VAD, hysteresis, punctuation-aware endpointing |
+| Visual context without overloading the model | efficient | **2.6 %** of frames reach the model, 100 % of scenes kept, 38× fewer image tokens | keyframes chosen on scene change + camera settle |
+| Visual-verbal accuracy | grounded | **63/63**, including memory of earlier scenes and a hard set (small text, clock, counting, false premise) | current view + keyframe memory |
+
+> **Hardware disclosure.** The agent (VAD, speech recognition, speech synthesis, vision filtering,
+> transport) runs on a laptop CPU (AMD Ryzen 5 5500U, no GPU). The VLM was **self-hosted with vLLM on a
+> separate workstation with an NVIDIA RTX PRO 6000 Blackwell GPU (96 GB)**. Headline numbers were taken
+> while that GPU was otherwise idle; a run while another user's jobs kept it at 100 % is reported too
+> (p50 426 ms, p95 499 ms). A larger model, `Qwen3.6-35B-A3B-FP8`, was slower and less accurate on the same
+> tests, so the 8B model is the default.
+>
+> **You do not need that hardware.** Use your own API key (Gemini, OpenAI, Groq, Claude, …), any
+> OpenAI-compatible server, or the offline mock. Latency then depends on where the model runs.
+
+## Quick start
+
+Requirements: Linux (tested on Fedora and in a clean Debian container; macOS should work but is untested),
+[uv](https://docs.astral.sh/uv/), Chrome or Chromium, and ffmpeg (only for the demo video and browser
+check). uv installs Python 3.12 if needed.
+
+```bash
+git clone <this repository> && cd <repository folder>
+make setup       # Python dependencies + on-device models (~420 MB, downloaded once into models/)
+make run-mock    # no GPU or API key needed  ->  open http://localhost:8080
+```
+
+In Chrome, open http://localhost:8080, press **Start** and allow the camera and microphone.
+**Wear headphones:** through laptop speakers the agent hears its own voice and interrupts itself.
+
+The mock VLM only names the dominant colour in view, but everything around it is the real pipeline: VAD,
+speech recognition, vision filtering, speech synthesis and barge-in. For real answers, choose a VLM:
+
+```bash
+cp .env.example .env   # uncomment one block and add your key
+make run
+```
+
+| VLM option | Settings in `.env` | Notes |
 |---|---|---|
-| Time-to-first-audio-byte < 500 ms after the user stops talking | **p50 355 ms, p95 436 ms**; 96.8 % of 63 turns under 500 ms | speculative turn start, gated audio, first-clause TTS, KV-cache pre-warming |
-| Visual-verbal accuracy | **100 %** (63/63, incl. "what did I show you before?" and a hard set: small text, analog clock, counting, false premise) | keyframe memory + current view, perceptual dedup |
-| Barge-in cancels generation **and** playback < 150 ms | **0.14 ms** server cancel; **72 ms** from the first syllable to "stop playback"; 0 late packets | priority control lane, turn-tagged audio, worklet flush |
-| VAD precision | 100 % turn recall, 0 false alarms down to 5 dB SNR | Silero + hysteresis + semantic endpointing |
-| Visual context without overloading the context window | **2.6 %** of frames reach the model, 100 % scene recall, 38× fewer tokens | change + settle + sharpest-frame keyframing |
+| Your API key: Gemini, OpenAI, Groq, OpenRouter | `VA_LLM_BASE_URL`, `VA_LLM_MODEL`, the provider's key | any OpenAI-compatible vision model; Gemini has a free tier |
+| Your API key: Claude | `VA_LLM_BACKEND=anthropic`, `ANTHROPIC_API_KEY` | official Anthropic SDK |
+| Self-hosted vLLM (used for the benchmarks) | `VA_LLM_BASE_URL=http://<gpu-host>:8000/v1`, `VA_LLM_MODEL=Qwen/Qwen3-VL-8B-Instruct-FP8` | launch with [`deploy/vllm/serve.sh`](deploy/vllm/serve.sh) on an NVIDIA GPU with ≥ 24 GB |
+| Local Ollama | `VA_LLM_BASE_URL=http://localhost:11434/v1`, `VA_LLM_MODEL=qwen3-vl:8b` | |
 
-All numbers and their methodology are in [docs/RESULTS.md](docs/RESULTS.md); the simulated session is in
-[docs/demo-simulation.mp4](docs/demo-simulation.mp4).
+Ready-made blocks for each are in [`.env.example`](.env.example). Every setting is documented in
+[`src/voiceagent/config.py`](src/voiceagent/config.py) and can be overridden with a `VA_<FIELD>` variable.
 
-The full write-up (design, trade-offs, measurements) is in **[REPORT.md](REPORT.md)**.
+**Docker** works too: `docker compose up --build` runs the agent on :8080 with the VLM from `.env`, and
+`docker compose --profile gpu up --build` also starts vLLM on the same NVIDIA host.
 
-> **Hardware disclosure.** The agent (VAD, ASR, TTS, vision filtering, transport) runs on a laptop CPU
-> (AMD Ryzen 5 5500U, no GPU). The benchmarked VLM, `Qwen3-VL-8B-Instruct-FP8`, was **self-hosted with
-> vLLM on a separate workstation with an NVIDIA RTX PRO 6000 Blackwell GPU (96 GB)**. The headline numbers
-> were measured while that GPU was otherwise idle. An earlier run, while another user's jobs held it at 100 %
-> utilization, is reported too (p50 426 ms, p95 499 ms). The larger `Qwen3.6-35B-A3B-FP8` was benchmarked on
-> the same idle GPU and was slower and less accurate, so the 8 B model stays the default.
-> You do not need that machine: point the agent at any OpenAI-compatible endpoint or Claude with **your
-> own API key**, or use the offline mock backend. Latency depends on where the model runs.
+### Trying it live
 
----
+Things worth trying, each showing one part of the system:
 
-## Architecture
+1. Hold up an object: *"What am I holding?"*
+2. Show some text: *"What does this say?"*
+3. *"Describe everything you can see in detail."* Interrupt halfway: *"Stop. What colour is my shirt?"*
+4. Show one thing, then another: *"What did I show you before this?"*
+
+The side panel shows each turn's time to first audio, VLM and TTS latency, and barge-in cancel time.
+
+## Reproduce the results
+
+| What | Command | Needs | Output |
+|---|---|---|---|
+| Demo video, offline | `make demo-mock` | ffmpeg | `docs/demo-simulation-mock.mp4` |
+| Demo video, real VLM | `make demo-video` | a VLM in `.env`, ffmpeg | `docs/demo-simulation.mp4` |
+| Test suite (26 tests, ~1 min) | `make test` | nothing | |
+| Browser client check | `make browser-test` | Chrome, ffmpeg (`CHROME="flatpak run com.google.Chrome"` for Flatpak) | |
+| Phase 1: VAD and endpointing | `make bench-vad` | nothing | `results/vad.json` |
+| Phase 2: visual frame filtering | `make bench-vision` | nothing | `results/vision.json` |
+| Phase 3: time to first audio + accuracy | `make bench-ttfab LABEL=<name>` | a VLM | `results/ttfab-<name>.json` |
+| Phase 4: barge-in | `make bench-bargein LABEL=<name>` | a VLM | `results/bargein-<name>.json` |
+| Result tables | `make report` | | `docs/RESULTS.md` |
+
+Phases 3 and 4 also run without a GPU: prefix them with `VA_LLM_BACKEND=mock`. The mock has a fixed ~120 ms
+first token. On the laptop above it gives p50 441 ms to first audio, a useful baseline for checking a
+reproduction on your machine.
+
+**How latency is measured.** The benchmarks start the agent as a separate process and stream real-time
+microphone audio (32 ms frames, continuous, with silence between turns) and camera frames over the same
+WebSocket protocol as the browser. Time to first audio is measured on the client, from the **exact last
+speech sample** of the question to the **first agent audio byte received**. Client and server share
+`CLOCK_MONOTONIC`, so there is no clock skew.
+
+CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs setup, lint and the full test suite on a
+clean machine for every push.
+
+## How it works
 
 ```mermaid
 flowchart LR
@@ -54,112 +144,55 @@ flowchart LR
   O --> WS
 ```
 
-* **Ingestion, inference and rendering are decoupled.** Readers push into bounded queues; perception
-  publishes typed events on a per-session bus; the turn manager owns turn-taking; the UI forwarder
-  and metrics only subscribe. Heavy work (ASR, TTS, JPEG decode) runs on worker threads, so the event
-  loop and barge-in detection are never blocked.
-* **Speculative turn start.** At 96 ms of silence the transcript is computed and the VLM and TTS start
-  behind a *gate*. When the endpoint is confirmed (300–800 ms, adapted from the transcript's punctuation),
-  the gate opens and already-synthesised audio flows immediately. If the user keeps talking, the
-  speculative response is cancelled before anyone hears it.
-* **Visual buffering.** Every frame gets a ~1 ms analysis: a 1/4-scale DCT decode, a z-normalised
-  thumbnail, dHash, a chroma grid and sharpness. A keyframe is committed only when the scene changed
-  *and* the camera settled, and it is the sharpest frame of that settled run. At the end of a turn the model
-  gets the current view plus distinct keyframes from the utterance; older scenes live on as one-line captions.
-  Perceptually identical views reuse identical bytes, so vLLM's prefix cache can reuse their image tokens.
-* **Barge-in.** A speech onset while the agent is generating or audible cancels the response task, which
-  closes the VLM HTTP stream (aborting generation server-side). It also purges queued audio, sends an
-  `interrupt` on the priority lane (the client flushes its worklet buffer and drops late packets by turn id),
-  and truncates the assistant's message in history to what was actually heard.
+Ingestion, inference and playback are decoupled. Readers push into bounded queues, perception publishes
+typed events on a per-session bus, and only the turn manager decides who is speaking. Heavy work (ASR,
+TTS, JPEG decoding) runs on worker threads, so the event loop, and with it barge-in detection, is never
+blocked.
 
-## Quick start
-
-Requirements: Python 3.12, [uv](https://docs.astral.sh/uv/), ffmpeg, a Chromium-based browser.
-
-```bash
-make setup          # uv sync + download models (~420 MB: Silero VAD, Moonshine ASR, Piper voices)
-cp .env.example .env  # pick a VLM backend (see below)
-make run            # http://localhost:8080 → Start (allow camera + mic). Headphones recommended.
-```
-
-No GPU and no key? `make run-mock` runs the whole pipeline with a deterministic mock VLM
-(it names the dominant colour of what the camera sees).
-
-### Choosing the VLM
-
-| Backend | `.env` | Notes |
-|---|---|---|
-| **Self-hosted vLLM** (used for the benchmarks) | `VA_LLM_BASE_URL=http://gpu-host:8000/v1`, `VA_LLM_MODEL=Qwen/Qwen3-VL-8B-Instruct-FP8` (`Qwen/Qwen3.6-35B-A3B-FP8` also works, but measured slower and less accurate here) | start the server with [`deploy/vllm/serve.sh`](deploy/vllm/serve.sh); prefix caching + KV pre-warming; for Qwen3.5/3.6 add the `enable_thinking: false` extra body from `.env.example` |
-| Google Gemini | OpenAI-compatible endpoint + `GEMINI_API_KEY` | free tier |
-| Groq / OpenAI / OpenRouter / Ollama | OpenAI-compatible endpoint + key | any vision chat model |
-| Anthropic Claude | `VA_LLM_BACKEND=anthropic` + `ANTHROPIC_API_KEY` | official SDK; default `claude-opus-5-5` at `effort: low` with server-side refusal fallback; `VA_ANTHROPIC_MODEL=claude-haiku-5-5` for lower latency |
-
-All presets are in [`.env.example`](.env.example); every knob is documented in
-[`src/voiceagent/config.py`](src/voiceagent/config.py) (`VA_<FIELD>` env vars).
-
-### Demo videos
-
-* **Simulation:** [`docs/demo-simulation.mp4`](docs/demo-simulation.mp4) (30 s) is rendered by `make demo-video`
-  from a scripted session against the real VLM. It shows a camera that pans between scenes, three spoken
-  questions, a barge-in on a long answer, and a follow-up answered from keyframe memory. Every number on
-  screen was measured by the client during that session.
-* **Live:** run `make run`, open http://localhost:8080 in Chrome, press **Start**, and record the screen
-  (GNOME: Ctrl+Shift+Alt+R; OBS works too). Suggested script: hold up an object and ask what it is; show some
-  text and ask what it says; ask for a detailed description and interrupt it mid-sentence; then ask "what did
-  I show you before this?". The right-hand panel shows TTFAB, VLM and TTS latency per turn, and the
-  barge-in cancel time.
-
-### Docker
-
-```bash
-docker compose up --build                 # agent on :8080, VLM from .env
-docker compose --profile gpu up --build   # agent + vLLM on the same NVIDIA host
-```
-
-## Tests and benchmarks
-
-```bash
-make test           # 26 tests: units, real-model WebSocket end-to-end, barge-in, reconnect, fake VLM servers
-make browser-test   # headless Chrome with fake mic/camera drives the real web client (add ARGS=--bargein)
-                    # (Flatpak Chrome: make browser-test CHROME="flatpak run com.google.Chrome")
-make bench-vad      # Phase 1: frame/turn precision & recall vs SNR, endpoint latency (offline)
-make bench-vision   # Phase 2: frames forwarded / tokens vs scene recall, 4 policies (offline)
-make bench-ttfab    # Phase 3: TTFAB over 3×21 turns + visual-verbal accuracy (needs a VLM)
-make bench-bargein  # Phase 4: 20 interruptions: detect→cancel, onset→playback stop, late packets
-make report         # results/*.json → docs/RESULTS.md
-make demo-video     # scripted simulation session → docs/demo-simulation.mp4
-```
-
-The latency benchmarks run the agent in a **separate process** and stream real-time audio (32 ms frames,
-continuous microphone with silence between turns) and camera frames over the same WebSocket protocol as the
-browser. TTFAB is measured on the client from the **exact last speech sample** of the question to the
-**first agent audio byte received**. Client and server share `CLOCK_MONOTONIC`, so there is no clock skew.
+* **Phase 1: streaming ingestion and VAD.** Silero VAD scores every 32 ms frame. A hysteresis state machine
+  turns the scores into speech start, pause and end events. The end-of-turn silence (300–800 ms) adapts to
+  whether the transcript so far sounds finished.
+* **Phase 2: visual buffering.** Every frame gets a ~1 ms analysis: a reduced-size decode, a normalised
+  thumbnail, a perceptual hash and a sharpness score. A keyframe is kept only when the scene changed *and*
+  the camera settled, and it is the sharpest frame of that moment. The model receives the current view and
+  the distinct keyframes from the utterance. Older scenes survive as one-line captions, and repeated views
+  reuse identical image bytes so the VLM's prefix cache applies.
+* **Phase 3: pipelined inference.** After 96 ms of silence the agent transcribes and starts the VLM and TTS
+  *speculatively*, with the audio held behind a gate. When the end of the turn is confirmed, the gate
+  opens and audio that is already synthesised plays at once. If the user keeps talking, the speculative
+  answer is discarded unheard. The first clause is synthesised as soon as it is complete, and the KV
+  cache is pre-warmed with the conversation and images while the user is still speaking.
+* **Phase 4: barge-in.** Speech onset while the agent is generating or audible cancels the response task.
+  That closes the VLM stream, which aborts generation on the server. Queued audio is purged and an
+  `interrupt` goes out on a priority lane. The browser flushes its playback buffer and drops late packets
+  by turn id, and the conversation history keeps only the part of the answer the user actually heard.
 
 ## Repository layout
 
 ```
 src/voiceagent/
-  server.py, session.py        FastAPI app, per-connection wiring, process-wide model resources
-  transport/                   wire protocol, priority writer, UI event forwarder
-  audio/                       Silero VAD + endpointing state machine, ASR engines, audio pipeline
-  vision/                      frame analysis + keyframe filter, vision pipeline, idle captioner
-  dialogue/                    turn manager (speculation, barge-in), response pipeline, chunker, prompt
-  llm/                         OpenAI-compatible, Anthropic and mock VLM backends
-  tts/                         Piper TTS (+ mock)
-  sim/                         headless streaming client + reproducible speech/camera assets
-web/                           browser client (app.js, AudioWorklets, UI)
-bench/                         one benchmark per phase, report generator, demo renderer
-tests/                         pytest suite
-deploy/vllm/serve.sh           GPU server launch script
+  server.py, session.py   FastAPI app, per-connection wiring, shared model resources
+  transport/              wire protocol, priority writer, UI event forwarder
+  audio/                  Silero VAD + endpointing state machine, ASR engines, audio pipeline
+  vision/                 frame analysis + keyframe filter, vision pipeline, idle captioner
+  dialogue/               turn manager (speculation, barge-in), response pipeline, chunker, prompt
+  llm/                    OpenAI-compatible, Anthropic and mock VLM backends
+  tts/                    Piper TTS (+ mock)
+  sim/                    headless streaming client + reproducible speech/camera test assets
+web/                      browser client (app.js, AudioWorklets, UI)
+bench/                    one benchmark per phase, report generator, demo renderer
+tests/                    pytest suite: units, backends against fake servers, real-model end-to-end
+results/                  raw benchmark results (JSON) behind docs/RESULTS.md
+deploy/vllm/serve.sh      GPU server launch script
+scripts/                  model download, headless-browser check
 ```
 
 ## Limitations
 
-* Speech recognition and synthesis are English-only CPU models; Piper's voice is clear but not expressive.
-* Acoustic echo cancellation is the browser's. With loud speakers instead of headphones, the agent's own
-  voice can still trigger a barge-in. Barge-in mode raises the VAD threshold while the agent talks, but
-  headphones remain the robust setup.
-* Endpointing is acoustic plus a punctuation heuristic. Fragments that sound complete ("Look at this.")
-  can end a turn early; the barge-in path recovers when the user keeps talking.
-* The accuracy eval uses synthetic scenes (including a harder set) plus four public-domain photos; it checks
-  grounding, reading, counting and memory, not broad visual knowledge.
+* Speech recognition and synthesis are English-only CPU models. Piper's voice is clear but not expressive.
+* Echo cancellation is the browser's. Through laptop speakers, leftover echo of the agent's own voice can
+  trigger a false barge-in, so use headphones.
+* Endpointing is acoustic plus a punctuation heuristic. Fragments that sound complete ("Look at this.") can
+  end a turn early; the agent recovers when the user keeps talking.
+* The accuracy evaluation uses synthetic scenes (including a harder set) and four public-domain photos. It
+  checks grounding, reading, counting and memory, not broad visual knowledge.

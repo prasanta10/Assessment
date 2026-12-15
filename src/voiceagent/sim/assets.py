@@ -8,8 +8,8 @@ which is what makes the TTFAB measurement exact.
 from __future__ import annotations
 
 import io
-import zlib
 import math
+import zlib
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -141,7 +141,7 @@ def render_scene(name: str, w: int = 640, h: int = 480) -> Image.Image:
         spots = [(95, 150), (215, 120), (335, 170), (460, 125), (560, 190), (120, 330), (250, 300), (380, 350),
                  (500, 320), (580, 400)]
         kinds = "ccscscccsc"  # 7 circles, 3 squares
-        for i, ((x, y), k) in enumerate(zip(spots, kinds)):
+        for i, ((x, y), k) in enumerate(zip(spots, kinds, strict=True)):
             c = cols[i % len(cols)]
             (d.ellipse if k == "c" else d.rectangle)([x - 40, y - 40, x + 40, y + 40], fill=c)
     elif name == "shapes_row":

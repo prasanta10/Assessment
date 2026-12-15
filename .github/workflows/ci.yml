@@ -1,0 +1,33 @@
+# Clean-machine reproduction on every push: install, download the on-device models,
+# lint, and run the full test suite (real VAD/ASR/TTS models, offline mock VLM).
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.9"
+
+      - name: Cache on-device models (~420 MB)
+        uses: actions/cache@v4
+        with:
+          path: models
+          key: models-${{ hashFiles('scripts/download_models.py') }}
+
+      - name: Install dependencies and models
+        run: make setup
+
+      - name: Lint
+        run: make lint
+
+      - name: Tests
+        run: make test

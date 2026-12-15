@@ -119,7 +119,7 @@ VLM `openai:Qwen/Qwen3-VL-8B-Instruct-FP8`, ASR `moonshine-base`, TTS `piper:en_
 
 ## Phase 3: pipelined TTFAB and visual-verbal accuracy (mock)
 
-VLM `mock:None`, ASR `moonshine-base`, TTS `piper:en_US-lessac-medium`; 39 turns (3 repetitions of 13 cases, 2 user voices), 0 failed.
+VLM `mock:dominant-colour`, ASR `moonshine-base`, TTS `piper:en_US-lessac-medium`; 39 turns (3 repetitions of 13 cases, 2 user voices), 0 failed.
 
 | metric (ms unless noted)                                            | p50   | p90   | p95   | mean  | min   | max   | n  |
 |---------------------------------------------------------------------|-------|-------|-------|-------|-------|-------|----|
@@ -180,7 +180,7 @@ Audio packets of a cancelled turn delivered after its interrupt: **0**.
 
 ## Phase 4: barge-in (mock)
 
-VLM `mock:None`; interrupted 20/20 long answers at a random 0.3-2.5 s after the first audio.
+VLM `mock:dominant-colour`; interrupted 20/20 long answers at a random 0.3-2.5 s after the first audio.
 
 | barge-in latency                                            | p50 ms | p90 ms | p95 ms | max ms | n  |
 |-------------------------------------------------------------|--------|--------|--------|--------|----|

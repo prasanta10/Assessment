@@ -20,6 +20,15 @@ def fmt(x, nd=0):
     return f"{x:.{nd}f}" if isinstance(x, (int, float)) else str(x)
 
 
+def cell(correct, n):
+    return f"{correct}/{n} ({100 * correct / max(1, n):.0f}%)"
+
+
+def run_order(p):
+    """Headline run first: idle-GPU runs, then shared-GPU runs, then the offline mock."""
+    return ("mock" in p.stem, "shared" in p.stem, "8b" not in p.stem, p.stem)
+
+
 def section_vad(d):
     rows = []
     for snr, r in d["results"].items():
@@ -71,7 +80,7 @@ def section_ttfab(d):
     a = d["agent"]
     mock = a["llm"] == "mock"
     return (f"## Phase 3: pipelined TTFAB and visual-verbal accuracy ({d['label']})\n\n"
-            f"VLM `{a['llm']}:{a['model']}`, ASR `{a['asr']}`, TTS `{a['tts']}`; {d['turns']} turns "
+            f"VLM `{a['llm']}:{a['model'] or 'dominant-colour'}`, ASR `{a['asr']}`, TTS `{a['tts']}`; {d['turns']} turns "
             f"({d['repeat']} repetitions of {len(set(r['case'] for r in d['records']))} cases, 2 user voices), "
             f"{d['failed_turns']} failed.\n\n"
             + table(rows, ["metric (ms unless noted)", "p50", "p90", "p95", "mean", "min", "max", "n"])
@@ -79,7 +88,7 @@ def section_ttfab(d):
               + ("\n- accuracy: not applicable (the offline mock only reports the dominant colour; it exists to "
                  "reproduce the pipeline latency without a GPU, with a fixed ~120 ms first-token time)" if mock else
                  f"\n- visual-verbal accuracy **{100 * d['accuracy_overall']:.1f}%** ({acc})")
-            + 
+            +
               f"\n- ASR word error rate on the questions {100 * d['asr_wer']:.1f}%"
               f"\n- turns answered from a speculative start: {100 * d['speculative_rate']:.0f}%"
               f"\n- WebSocket RTT under load p50 {d['ws_rtt_ms']['p50']} ms")
@@ -92,7 +101,6 @@ def section_models(runs):
         s, acc = d["stats"], d["accuracy"]
         core = [v for k, v in acc.items() if k != "hard"]
         hard = acc.get("hard")
-        cell = lambda c, n: f"{c}/{n} ({100 * c / max(1, n):.0f}%)"
         rows.append([f"`{d['agent']['model'].split('/')[-1]}`", "shared, co-tenant at 100 %" if "shared" in d["label"] else "idle",
                      d["turns"], fmt(s["ttfab_client_ms"]["p50"]), fmt(s["ttfab_client_ms"]["p95"]),
                      f"{100 * d['ttfab_under_500ms']:.1f}%", fmt(s["llm_ttft_ms"]["p50"]),
@@ -115,7 +123,7 @@ def section_bargein(d):
         x = d.get(k)
         if x:
             rows.append([label, fmt(x["p50"], 1), fmt(x["p90"], 1), fmt(x["p95"], 1), fmt(x["max"], 1), x["n"]])
-    return (f"## Phase 4: barge-in ({d['label']})\n\nVLM `{d['agent']['llm']}:{d['agent']['model']}`; interrupted "
+    return (f"## Phase 4: barge-in ({d['label']})\n\nVLM `{d['agent']['llm']}:{d['agent']['model'] or 'dominant-colour'}`; interrupted "
             f"{d['interrupted']}/{d['runs']} long answers at a random 0.3-2.5 s after the first audio.\n\n"
             + table(rows, ["barge-in latency", "p50 ms", "p90 ms", "p95 ms", "max ms", "n"])
             + f"\n\nAudio packets of a cancelled turn delivered after its interrupt: **{d['late_packets_total']}**.")
@@ -128,15 +136,13 @@ def main():
         parts.append(section_vad(d))
     if (d := load("vision")):
         parts.append(section_vision(d))
-    # headline run first: idle-GPU runs, then shared-GPU runs, then the offline mock
-    order = lambda p: ("mock" in p.stem, "shared" in p.stem, "8b" not in p.stem, p.stem)
-    ttfab = [json.loads(p.read_text()) for p in sorted(RESULTS.glob("ttfab-*.json"), key=order)]
+    ttfab = [json.loads(p.read_text()) for p in sorted(RESULTS.glob("ttfab-*.json"), key=run_order)]
     real = [d for d in ttfab if d["agent"]["llm"] != "mock"]
     if len(real) > 1:
         parts.append(section_models(real))
     for d in ttfab:
         parts.append(section_ttfab(d))
-    for p in sorted(RESULTS.glob("bargein-*.json"), key=order):
+    for p in sorted(RESULTS.glob("bargein-*.json"), key=run_order):
         parts.append(section_bargein(json.loads(p.read_text())))
     OUT.parent.mkdir(exist_ok=True)
     OUT.write_text("\n\n".join(parts) + "\n")

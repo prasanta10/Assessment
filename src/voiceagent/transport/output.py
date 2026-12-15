@@ -11,7 +11,7 @@ import asyncio
 import json
 import logging
 from collections import deque
-from typing import Awaitable, Callable
+from collections.abc import Awaitable, Callable
 
 from ..events import AgentAudioSent, EventBus, now
 from .protocol import AUDIO_OUT, pack

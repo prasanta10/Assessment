@@ -82,7 +82,7 @@ def render_timeline(case: Case, tail_s: float = 12.0, seed: int = 0) -> tuple[li
                 frames.append(camera_frame(src, t, seed=seed, blur=6, shift=(off, 0)))
                 t += 1 / FPS
         n = int((dur + (tail_s if i == len(case.timeline) - 1 else 0)) * FPS)
-        for k in range(n):
+        for _ in range(n):
             frames.append(camera_frame(img, t, seed=seed))
             t += 1 / FPS
     ask_at = len(frames) / FPS - tail_s

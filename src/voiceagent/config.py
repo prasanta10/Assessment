@@ -111,7 +111,7 @@ class Settings:
     system_prompt: str = field(default="")
 
     @classmethod
-    def from_env(cls, env_file: str | os.PathLike | None = ".env", **overrides) -> "Settings":
+    def from_env(cls, env_file: str | os.PathLike | None = ".env", **overrides) -> Settings:
         if load_dotenv is not None and env_file and Path(env_file).exists():
             load_dotenv(env_file, override=False)
         kwargs = {}

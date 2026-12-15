@@ -19,8 +19,11 @@ run: ## start the agent (reads .env) -> http://localhost:8080
 run-mock: ## start the agent with the offline mock VLM (no GPU / key needed)
 	VA_LLM_BACKEND=mock $(UV) run voiceagent
 
-test: ## unit + integration + backend tests
+test: ## unit + integration + backend tests (~1 min, CPU only)
 	$(UV) run pytest -q
+
+lint: ## static checks (ruff)
+	$(UV) run ruff check .
 
 browser-test: ## headless-Chrome check of the web client (CHROME="flatpak run com.google.Chrome" on Flatpak)
 	$(UV) run python scripts/browser_e2e.py --chrome "$(CHROME)" $(ARGS)
@@ -42,8 +45,11 @@ bench: bench-vad bench-vision bench-ttfab bench-bargein report ## all benchmarks
 report: ## regenerate docs/RESULTS.md from results/*.json
 	$(UV) run python bench/report.py
 
-demo-video: ## render the scripted simulation demo to docs/demo-simulation.mp4
+demo-video: ## render the scripted demo against the VLM in .env -> docs/demo-simulation.mp4
 	$(UV) run python bench/render_demo.py
+
+demo-mock: ## render the same demo fully offline (mock VLM) -> docs/demo-simulation-mock.mp4
+	VA_LLM_BACKEND=mock $(UV) run python bench/render_demo.py --out docs/demo-simulation-mock.mp4
 
 docker-build: ## build the CPU agent image
 	docker build -t voiceagent .
@@ -51,4 +57,4 @@ docker-build: ## build the CPU agent image
 docker-up: ## run the agent in Docker (VLM settings from .env)
 	docker compose up --build
 
-.PHONY: help setup models run run-mock test browser-test bench-vad bench-vision bench-ttfab bench-bargein bench report demo-video docker-build docker-up
+.PHONY: help setup models run run-mock test lint browser-test bench-vad bench-vision bench-ttfab bench-bargein bench report demo-video demo-mock docker-build docker-up

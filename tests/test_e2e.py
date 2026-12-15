@@ -1,10 +1,8 @@
 """End-to-end tests over a real WebSocket: real VAD/ASR/TTS models, mock VLM."""
 
 import asyncio
-import json
 
 import numpy as np
-import pytest
 
 from voiceagent.sim.assets import camera_frame, render_scene, speech
 from voiceagent.sim.client import SimClient, clock

@@ -1,8 +1,12 @@
-.venv
 .git
+.github
+.venv
+.env
 models
 runs
+logs
 results
 docs/*.mp4
 **/__pycache__
-.env
+.pytest_cache
+.ruff_cache

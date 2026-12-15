@@ -18,8 +18,8 @@ import argparse
 import time
 
 import numpy as np
-from common import save, summarize, table
 
+from common import save, summarize, table
 from voiceagent.audio.asr import load_engine
 from voiceagent.audio.vad import Endpointer, SileroVAD, VadState
 from voiceagent.config import Settings

@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import io
 import os
-from typing import AsyncIterator
+from collections.abc import AsyncIterator
 
 import numpy as np
 from PIL import Image
@@ -44,6 +44,7 @@ def _now() -> float:
 
 class MockBackend:
     name = "mock"
+    model = "dominant-colour"  # what it "sees": the dominant colour of the latest image
     supports_prewarm = False
 
     def __init__(self, ttft_ms: float | None = None, tokens_per_s: float | None = None):

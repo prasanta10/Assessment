@@ -33,7 +33,6 @@ sys.path.insert(0, str(ROOT / "bench"))
 sys.path.insert(0, str(ROOT / "src"))
 
 from common import agent_server, free_port  # noqa: E402
-
 from voiceagent.sim.assets import render_scene, speech  # noqa: E402
 
 QUESTION = "What color is the circle?"

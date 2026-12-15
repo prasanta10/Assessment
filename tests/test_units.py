@@ -124,7 +124,10 @@ def test_sanitize_strips_markdown():
 # ---------------------------------------------------------------- context
 def test_conversation_bounds_images_and_marks_interruptions():
     conv = Conversation(history_image_turns=1)
-    img = lambda i: ImagePart(i, b"jpeg", 448, 336)
+
+    def img(i: int) -> ImagePart:
+        return ImagePart(i, b"jpeg", 448, 336)
+
     t1 = Turn(1, "what is this?", images=[("Camera now:", img(1))], assistant_text="A red mug.")
     t2 = Turn(2, "and now?", images=[("Camera now:", img(2))], assistant_text="A blue box sitting", interrupted=True)
     conv.commit(t1)

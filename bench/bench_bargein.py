@@ -21,7 +21,6 @@ import random
 
 from common import agent_server, health, save, summarize, table
 from eval_cases import FPS
-
 from voiceagent.sim.assets import camera_frame, render_scene, speech
 from voiceagent.sim.client import SimClient, clock
 
@@ -68,7 +67,7 @@ async def one_run(c: SimClient, rng: random.Random, i: int) -> dict:
         obs2 = await asyncio.wait_for(nt2, 10)
         await c.wait_turn_done(obs2, 30)
         rec["next_turn_transcript"] = obs2.text
-    except asyncio.TimeoutError:
+    except TimeoutError:
         rec["next_turn_transcript"] = None
     await asyncio.sleep(0.3)
     rec.update(
