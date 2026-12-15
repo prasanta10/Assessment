@@ -20,6 +20,16 @@ from .session import Resources, run_session
 
 log = logging.getLogger("voiceagent")
 WEB = ROOT / "web"
+NO_CACHE = {"Cache-Control": "no-cache"}  # always revalidate the client files (a cheap ETag check)
+
+
+class ClientFiles(StaticFiles):
+    """Static web client that browsers never serve from a stale cache after an update."""
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers.update(NO_CACHE)
+        return response
 
 
 def create_app(cfg: Settings | None = None) -> FastAPI:
@@ -35,11 +45,11 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="Realtime Multimodal Voice Agent", lifespan=lifespan)
     if WEB.exists():
-        app.mount("/static", StaticFiles(directory=WEB), name="static")
+        app.mount("/static", ClientFiles(directory=WEB), name="static")
 
     @app.get("/")
     async def index():
-        return FileResponse(WEB / "index.html")
+        return FileResponse(WEB / "index.html", headers=NO_CACHE)
 
     @app.get("/api/health")
     async def health():
