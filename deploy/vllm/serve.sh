@@ -2,11 +2,11 @@
 # Launch the self-hosted VLM on a GPU box (tested target: 1x NVIDIA Blackwell, 94-96 GB).
 # Exposes an OpenAI-compatible API at http://<host>:${PORT:-8000}/v1 for the voice agent.
 #
-#   MODEL=Qwen/Qwen3.6-35B-A3B-FP8 ./serve.sh          # default: MoE, ~3B active params, FP8
-#   MODEL=Qwen/Qwen3-VL-8B-Instruct ./serve.sh         # lighter alternative (no thinking mode)
-#   HOST=127.0.0.1 GPU_UTIL=0.62 ./serve.sh            # shared GPU: localhost only (reach it via ssh -L)
+#   ./serve.sh                                         # default: Qwen3-VL-8B-Instruct-FP8 (benchmarked)
+#   MODEL=Qwen/Qwen3.6-35B-A3B-FP8 ./serve.sh          # larger MoE (~3B active); slower here, see REPORT.md
+#   HOST=127.0.0.1 GPU_UTIL=0.22 ./serve.sh            # shared GPU: localhost only (reach it via ssh -L)
 #
-# Requires vllm >= 0.19 (Qwen3.6) on CUDA 12.8+ (Blackwell). Or use the Docker variant below.
+# Tested with vLLM 0.35 on CUDA 12.8+ (Blackwell). Or use the Docker variant below.
 set -euo pipefail
 # JIT kernels (FlashInfer, DeepGEMM) need a recent nvcc; prefer the newest toolkit installed
 if [[ -z "${CUDA_HOME:-}" ]]; then
@@ -15,7 +15,7 @@ if [[ -z "${CUDA_HOME:-}" ]]; then
   done
   [[ -n "${CUDA_HOME:-}" ]] && export CUDA_HOME PATH="$CUDA_HOME/bin:$PATH"
 fi
-MODEL="${MODEL:-Qwen/Qwen3.6-35B-A3B-FP8}"
+MODEL="${MODEL:-Qwen/Qwen3-VL-8B-Instruct-FP8}"
 PORT="${PORT:-8000}"
 HOST="${HOST:-0.0.0.0}"
 ARGS=(
@@ -40,5 +40,5 @@ exec vllm serve "$MODEL" "${ARGS[@]}" "$@"
 
 # Docker alternative (same flags):
 #   docker run --gpus all --ipc=host -p 8000:8000 -v ~/.cache/huggingface:/root/.cache/huggingface \
-#     vllm/vllm-openai:latest --model Qwen/Qwen3.6-35B-A3B-FP8 --max-model-len 32768 \
+#     vllm/vllm-openai:latest --model Qwen/Qwen3-VL-8B-Instruct-FP8 --max-model-len 32768 \
 #     --enable-prefix-caching --limit-mm-per-prompt '{"image":4,"video":0}' --reasoning-parser qwen3

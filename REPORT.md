@@ -10,33 +10,48 @@ and playback within 150 ms when the user interrupts.
 
 The VLM, **`Qwen/Qwen3-VL-8B-Instruct-FP8` served by vLLM 0.35**, was **self-hosted on a separate
 workstation with an NVIDIA RTX PRO 6000 Blackwell Max-Q GPU (96 GB)**. It was reached over the campus
-network (about 6 ms ping) through an SSH tunnel. During every benchmark that GPU was **shared with another
-user's training jobs running at 100 % utilization and 32–43 GB of memory**. vLLM was therefore capped at
-22 % of GPU memory, and the 8 B model was chosen over the recommended `Qwen3.6-35B-A3B-FP8` so as not to
-endanger those jobs.
+network (about 6 ms ping) through an SSH tunnel. vLLM was capped at 22 % of GPU memory, because the GPU is
+shared with another user.
 
-CUDA time-slicing between the two workloads slows our decoding to roughly 25–40 tokens/s and makes
-first-token latency vary from 50 to 350 ms. All real-model latencies below include that contention. On an
-idle GPU they would be lower.
+The headline numbers were measured while the GPU was **otherwise idle**. The first benchmark runs were made
+while that user's training jobs held the GPU at **100 % utilization**. They are kept for reference because
+they show what contention does: decoding slows to about 25–40 tokens/s and p95 TTFAB rises from 436 to
+499 ms.
+
+With the GPU idle, the larger `Qwen3.6-35B-A3B-FP8` was benchmarked against the 8 B model on the same cases
+(Section 5). It was **slower and less accurate**, so the 8 B model remains the choice.
 
 Anyone without such a machine can plug in their own API key (Gemini, Groq, OpenAI, Claude) or run the
 offline mock backend; see the README.
 
 ### Results at a glance
 
-| Criterion | Target | Measured (real VLM, shared GPU) |
+| Criterion | Target | Measured (`Qwen3-VL-8B-Instruct-FP8`, idle GPU) |
 |---|---|---|
-| **TTFAB** from the user's last speech sample to the first agent audio byte, 39 turns | < 500 ms | **p50 426 ms, p90 494 ms, p95 499 ms**; **94.9 %** of turns under 500 ms (max 528 ms) |
-| Visual-verbal accuracy (13 cases × 3 runs: colour, OCR, counting, shape, direction, photos, *temporal memory*) | correct and grounded | **100 %** (39/39) |
-| **Barge-in**: VAD detection to VLM generation + TTS cancelled | < 150 ms | **0.15 ms** p50 (0.24 ms max) |
+| **TTFAB** from the user's last speech sample to the first agent audio byte, 63 turns | < 500 ms | **p50 355 ms, p90 429 ms, p95 436 ms**; **96.8 %** of turns under 500 ms (max 540 ms) |
+| Visual-verbal accuracy (21 cases × 3 runs: colour, OCR, counting, shape, direction, photos, *temporal memory*, and a hard set) | correct and grounded | **100 %** (63/63); hard set 24/24 |
+| **Barge-in**: VAD detection to VLM generation + TTS cancelled | < 150 ms | **0.14 ms** p50 (0.22 ms max) |
 | Barge-in: user's first syllable to client told to stop playback | < 150 ms | **72 ms** p50 (73 ms max); 20/20 interrupted, **0** late audio packets |
 | VAD: turn recall / false alarms, clean to 5 dB SNR | precise | **100 % / 0**; raw frame precision 0.99 |
 | Visual filtering: frames that reach the model / scene recall | efficient | **2.6 %** of frames, **100 %** of scenes, 38× fewer visual tokens than streaming every frame |
-| ASR word error rate on the spoken questions | — | 0.9 % |
+| ASR word error rate on the spoken questions | — | 0.8 % |
 
-An earlier full run under heavier GPU contention measured p50 412 ms / p95 841 ms with 84.6 % of turns
-under 500 ms. Its tail came entirely from VLM first-token spikes of up to 750 ms while the co-tenant job
-saturated the GPU. That run also exposed a reset race in the vision memory (Section 4), which is now fixed.
+The hard set covers:
+- a room number in small print;
+- an analog clock;
+- counting circles among squares;
+- a spatial relation;
+- arithmetic on a card;
+- a false premise ("what does the writing say?" with nothing written);
+- a scene that has left the turn's image window and survives only as a caption.
+
+The two of 63 turns over 500 ms (507 and 540 ms) were caused by VLM first-token outliers of 257 and 294 ms.
+
+Earlier runs on the shared GPU, with the core 13 cases only:
+- **Shared GPU:** p50 426 ms, p95 499 ms, 94.9 % under 500 ms.
+- **Heavier contention:** p50 412 ms, p95 841 ms, 84.6 % under 500 ms. The tail came entirely from VLM
+  first-token spikes of up to 750 ms while the co-tenant job saturated the GPU. That run also exposed a reset
+  race in the vision memory (Section 4), which is now fixed.
 
 ---
 
@@ -279,44 +294,72 @@ the UI and the speaker never see a speculative answer that is later discarded.
   - CUDA graphs;
   - the FlashInfer sampler;
   - a 16 k context cap.
-- For a dedicated GPU the launch script defaults to `Qwen3.6-35B-A3B-FP8`, a mixture-of-experts model with
-  about 3 B active parameters. It gets thinking disabled per request and multi-token-prediction speculative
-  decoding.
+- The launch script also supports `Qwen3.6-35B-A3B-FP8`, a mixture-of-experts model with about 3 B active
+  parameters. Thinking is disabled per request, and decoding uses multi-token-prediction speculation. It was
+  measured against the 8 B model below and lost.
 - The agent keeps the HTTP connection warm (a keepalive every 15 s and a warm-up request at startup), so no
   turn pays a connection setup.
 - The system prompt asks for one or two short spoken sentences that lead with the answer.
 
-**Results** (`bench/bench_ttfab.py`). 13 cases × 3 repetitions with two different user voices. Each case
+**Results** (`bench/bench_ttfab.py`). 21 cases × 3 repetitions with two different user voices. Each case
 resets the context, streams its camera timeline, then asks the question by voice. The VLM is
-`Qwen3-VL-8B-Instruct-FP8` on the shared Blackwell GPU.
+`Qwen3-VL-8B-Instruct-FP8` on the otherwise idle Blackwell GPU.
 
 | Stage (ms) | p50 | p90 | p95 | max |
 |---|---|---|---|---|
-| **TTFAB: last speech sample → first audio byte (client)** | **426** | **494** | **499** | **528** |
-| end-of-turn wait (VAD silence after the last voiced frame) | 289 | 290 | 290 | 417 |
-| TTFAB after the endpoint decision (server) | 102 | 170 | 174 | 190 |
-| ASR snapshot (during the pause) | 51 | 70 | 78 | 91 |
-| VLM time to first token | 100 | 166 | 182 | 264 |
-| first clause tokens | 80 | 135 | 145 | 215 |
-| TTS of the first clause | 46 | 77 | 81 | 90 |
+| **TTFAB: last speech sample → first audio byte (client)** | **355** | **429** | **436** | **540** |
+| end-of-turn wait (VAD silence after the last voiced frame) | 289 | 290 | 291 | 416 |
+| TTFAB after the endpoint decision (server) | 37 | 98 | 127 | 196 |
+| ASR snapshot (during the pause) | 52 | 70 | 75 | 79 |
+| VLM time to first token | 101 | 168 | 183 | 294 |
+| first clause tokens | 4 | 37 | 46 | 91 |
+| TTS of the first clause | 42 | 63 | 66 | 80 |
 
-**How the budget composes.** The pipeline starts at the 96 ms speculative pause and then needs about
-51 + 100 + 80 + 46 ms, so its first audio is ready ~370 ms after the last voiced frame. Because the confirmed
-endpoint arrives at ~290 ms, speculation hides about 200 ms of model and TTS work. Without it, the same
-stages would start at the endpoint and TTFAB would be roughly 290 + 280 ≈ 570 ms.
+**How the budget composes.**
+- The pipeline starts at the 96 ms speculative pause and then needs about 52 + 101 + 4 + 42 ≈ 200 ms.
+- Its first audio is therefore ready ~300 ms after the last voiced frame, i.e. a median 23 ms after the
+  confirmed endpoint at ~290 ms.
+- The client sees it ~355 ms after the last speech sample. The difference is the 32 ms VAD frame and the
+  transport.
+- Without speculation the same stages would start at the endpoint, and TTFAB would be roughly
+  290 + 200 + 30 ≈ 520 ms.
 
-The remaining critical path is the VLM. The GPU was shared with a job at 100 % utilization, which held decode
-at about 25–40 tokens/s; on a dedicated GPU the "first clause tokens" stage alone would shrink by several
-times.
+The remaining critical path is the VLM's first token. That covers image preprocessing plus prefill of the
+uncached tail of the prompt. On the shared GPU, the co-tenant held decode at 25–40 tokens/s, and the first
+clause alone took 80 ms. Idle, it takes 4 ms.
 
 **Accuracy and context efficiency.**
-- **100 % visual-verbal accuracy (39/39)**: synthetic scenes 21/21, real photos 12/12, temporal memory 6/6.
-  Example answers: "The sign says OPEN 24 HOURS", "Forty-two", "Three stars", "A tabby cat with green eyes",
-  and for "what colour was the shape you saw before this one?", "Orange".
+- **100 % visual-verbal accuracy (63/63)**: synthetic scenes 21/21, real photos 12/12, temporal memory 6/6,
+  hard set 24/24.
+  - Example answers from the core set: "The sign says OPEN 24 HOURS", "Forty-two", "Three stars", "A tabby
+    cat with green eyes", and for "what colour was the shape you saw before this one?", "Orange".
+  - From the hard set: "Room 214", "The clock shows seven thirty", "There are seven circles visible in the
+    image", "There is no writing visible in the image".
+  - "What did the sign I showed you earlier say?" is answered with "OPEN 24 HOURS" from the idle captioner's
+    timeline, because that keyframe is no longer in the image window.
 - A typical turn sends a single 448×336 image (≈140 visual tokens). Turns where the scene changed while the
   user spoke send two images (280 tokens).
 - The whole prompt is ≈375 tokens, of which a median **320 (85 %) are served from vLLM's prefix cache**.
-- ASR word error rate on the spoken questions is 0.9 %; every turn was answered from a speculative start.
+- ASR word error rate on the spoken questions is 0.8 %; every turn was answered from a speculative start.
+
+**Does a bigger VLM help?** With the GPU idle, `Qwen3.6-35B-A3B-FP8` was run through the same 63 turns. It
+is a 35 B mixture-of-experts model with ~3 B active parameters and hybrid Gated-DeltaNet/attention layers,
+served with MTP speculative decoding at 55 % of GPU memory.
+
+| VLM (idle GPU, 63 turns) | TTFAB p50 | TTFAB p95 | < 500 ms | VLM first token p50 | cached prompt tokens | accuracy (core / hard) |
+|---|---|---|---|---|---|---|
+| **`Qwen3-VL-8B-Instruct-FP8`** | **355 ms** | **436 ms** | 96.8 % | **101 ms** | 320 of 376 | **39/39 / 24/24** |
+| `Qwen3.6-35B-A3B-FP8` | 407 ms | 474 ms | 96.8 % | 153 ms | 0 of 388 | 39/39 / 21/24 |
+
+- **It is slower.** Its hybrid layers can reuse cached state only at the 1 088-token block boundaries vLLM
+  chooses for this architecture. Our whole prompt is ~390 tokens, so prefix caching and KV pre-warming never
+  hit, and every turn re-encodes the full prompt. MTP made decoding very fast (the first clause takes 1 ms),
+  but the first clause is only four words, so that does not offset the lost cache.
+- **It is not more accurate.** It answered "six circles" for seven in all three runs, and matched the 8 B
+  model everywhere else.
+- **Verdict:** on this workload model size is not the bottleneck; first-token latency is, and it depends on
+  prefix-cache reuse. The 8 B model stays the default. The larger model remains a one-line change (see
+  `.env.example`).
 
 ## 6. Phase 4: Interruption handling (barge-in)
 
@@ -343,13 +386,14 @@ a random 0.3–2.5 s after the first audio:
 
 | Barge-in latency | p50 | p95 | max |
 |---|---|---|---|
-| VAD detection → VLM stream and TTS cancelled (server) | **0.15 ms** | 0.18 ms | 0.24 ms |
-| VAD detection → `interrupt` queued to the client | 0.14 ms | 0.18 ms | 0.24 ms |
-| user's speech onset → barge-in confirmed by VAD | 64.9 ms | 65.9 ms | 66.0 ms |
-| **user's speech onset → client told to stop (end to end)** | **72.0 ms** | 72.9 ms | 73.2 ms |
+| VAD detection → VLM stream and TTS cancelled (server) | **0.14 ms** | 0.22 ms | 0.22 ms |
+| VAD detection → `interrupt` queued to the client | 0.14 ms | 0.21 ms | 0.22 ms |
+| user's speech onset → barge-in confirmed by VAD | 64.8 ms | 65.5 ms | 65.6 ms |
+| **user's speech onset → client told to stop (end to end)** | **72.3 ms** | 73.3 ms | 73.4 ms |
 
 All 20 answers were interrupted, and **no audio packet of a cancelled turn reached the client after its
-interrupt**.
+interrupt**. The figures are the same with the shared GPU and with the 35 B model (72 ms p50, 0 late
+packets), because cancellation never waits on the model.
 
 Cancellation is effectively instantaneous: it is a task cancel plus a queue purge, never waiting on a model.
 The end-to-end figure is dominated by the 64 ms of speech the VAD needs before it is confident a barge-in is
@@ -404,6 +448,10 @@ Adding it up, playback stops about **72 ms after the user's first syllable**, we
   300–420 ms end-of-turn wait further without more false endpoints.
 * **TTS:** Piper is fast but not expressive. A streaming neural TTS on the GPU server would improve quality
   at a similar first-chunk latency, once the network round trip is included.
-* **Evaluation scope:** the accuracy eval uses synthetic scenes plus four public-domain photos. It tests
-  grounding and short-term visual memory, not open-world recognition.
-* **Shared GPU:** the benchmark GPU was shared with another job, so tail latencies include contention.
+* **Evaluation scope:** the accuracy eval uses synthetic scenes (including a harder set) plus four
+  public-domain photos. It tests grounding, reading, counting and short-term visual memory, not open-world
+  recognition.
+* **GPU load:** the headline numbers come from an otherwise idle GPU. Under a co-tenant at 100 % utilization,
+  p95 TTFAB rose to 499 ms (and to 841 ms in the worst run), so a production deployment should reserve its GPU.
+* **Hybrid-attention VLMs:** models such as Qwen3.5/3.6 get no prefix-cache reuse on prompts this short in
+  vLLM 0.35. A pre-warm request that ends exactly where the final prompt diverges could recover it.

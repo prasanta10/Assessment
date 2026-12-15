@@ -8,9 +8,9 @@ interrupted mid-sentence.
 
 | Target | Result (real VLM) | How |
 |---|---|---|
-| Time-to-first-audio-byte < 500 ms after the user stops talking | **p50 426 ms, p95 499 ms**; 94.9 % of 39 turns under 500 ms | speculative turn start, gated audio, first-clause TTS, KV-cache pre-warming |
-| Visual-verbal accuracy | **100 %** (39/39, incl. "what did I show you before?") | keyframe memory + current view, perceptual dedup |
-| Barge-in cancels generation **and** playback < 150 ms | **0.15 ms** server cancel; **72 ms** from the first syllable to "stop playback"; 0 late packets | priority control lane, turn-tagged audio, worklet flush |
+| Time-to-first-audio-byte < 500 ms after the user stops talking | **p50 355 ms, p95 436 ms**; 96.8 % of 63 turns under 500 ms | speculative turn start, gated audio, first-clause TTS, KV-cache pre-warming |
+| Visual-verbal accuracy | **100 %** (63/63, incl. "what did I show you before?" and a hard set: small text, analog clock, counting, false premise) | keyframe memory + current view, perceptual dedup |
+| Barge-in cancels generation **and** playback < 150 ms | **0.14 ms** server cancel; **72 ms** from the first syllable to "stop playback"; 0 late packets | priority control lane, turn-tagged audio, worklet flush |
 | VAD precision | 100 % turn recall, 0 false alarms down to 5 dB SNR | Silero + hysteresis + semantic endpointing |
 | Visual context without overloading the context window | **2.6 %** of frames reach the model, 100 % scene recall, 38× fewer tokens | change + settle + sharpest-frame keyframing |
 
@@ -21,8 +21,10 @@ The full write-up (design, trade-offs, measurements) is in **[REPORT.md](REPORT.
 
 > **Hardware disclosure.** The agent (VAD, ASR, TTS, vision filtering, transport) runs on a laptop CPU
 > (AMD Ryzen 5 5500U, no GPU). The benchmarked VLM, `Qwen3-VL-8B-Instruct-FP8`, was **self-hosted with
-> vLLM on a separate workstation with an NVIDIA RTX PRO 6000 Blackwell GPU (96 GB)**. That GPU was shared
-> with another user's jobs at 100 % utilization, so the published latencies include that contention.
+> vLLM on a separate workstation with an NVIDIA RTX PRO 6000 Blackwell GPU (96 GB)**. The headline numbers
+> were measured while that GPU was otherwise idle. An earlier run, while another user's jobs held it at 100 %
+> utilization, is reported too (p50 426 ms, p95 499 ms). The larger `Qwen3.6-35B-A3B-FP8` was benchmarked on
+> the same idle GPU and was slower and less accurate, so the 8 B model stays the default.
 > You do not need that machine: point the agent at any OpenAI-compatible endpoint or Claude with **your
 > own API key**, or use the offline mock backend. Latency depends on where the model runs.
 
@@ -87,7 +89,7 @@ No GPU and no key? `make run-mock` runs the whole pipeline with a deterministic 
 
 | Backend | `.env` | Notes |
 |---|---|---|
-| **Self-hosted vLLM** (used for the benchmarks) | `VA_LLM_BASE_URL=http://gpu-host:8000/v1`, `VA_LLM_MODEL=Qwen/Qwen3-VL-8B-Instruct-FP8` (or `Qwen/Qwen3.6-35B-A3B-FP8` on a dedicated GPU) | start the server with [`deploy/vllm/serve.sh`](deploy/vllm/serve.sh); prefix caching + KV pre-warming; for Qwen3.5/3.6 add the `enable_thinking: false` extra body from `.env.example` |
+| **Self-hosted vLLM** (used for the benchmarks) | `VA_LLM_BASE_URL=http://gpu-host:8000/v1`, `VA_LLM_MODEL=Qwen/Qwen3-VL-8B-Instruct-FP8` (`Qwen/Qwen3.6-35B-A3B-FP8` also works, but measured slower and less accurate here) | start the server with [`deploy/vllm/serve.sh`](deploy/vllm/serve.sh); prefix caching + KV pre-warming; for Qwen3.5/3.6 add the `enable_thinking: false` extra body from `.env.example` |
 | Google Gemini | OpenAI-compatible endpoint + `GEMINI_API_KEY` | free tier |
 | Groq / OpenAI / OpenRouter / Ollama | OpenAI-compatible endpoint + key | any vision chat model |
 | Anthropic Claude | `VA_LLM_BACKEND=anthropic` + `ANTHROPIC_API_KEY` | official SDK; default `claude-opus-5-5` at `effort: low` with server-side refusal fallback; `VA_ANTHROPIC_MODEL=claude-haiku-5-5` for lower latency |
@@ -122,7 +124,7 @@ make browser-test   # headless Chrome with fake mic/camera drives the real web c
                     # (Flatpak Chrome: make browser-test CHROME="flatpak run com.google.Chrome")
 make bench-vad      # Phase 1: frame/turn precision & recall vs SNR, endpoint latency (offline)
 make bench-vision   # Phase 2: frames forwarded / tokens vs scene recall, 4 policies (offline)
-make bench-ttfab    # Phase 3: TTFAB over 3×13 turns + visual-verbal accuracy (needs a VLM)
+make bench-ttfab    # Phase 3: TTFAB over 3×21 turns + visual-verbal accuracy (needs a VLM)
 make bench-bargein  # Phase 4: 20 interruptions: detect→cancel, onset→playback stop, late packets
 make report         # results/*.json → docs/RESULTS.md
 make demo-video     # scripted simulation session → docs/demo-simulation.mp4
@@ -159,5 +161,5 @@ deploy/vllm/serve.sh           GPU server launch script
   headphones remain the robust setup.
 * Endpointing is acoustic plus a punctuation heuristic. Fragments that sound complete ("Look at this.")
   can end a turn early; the barge-in path recovers when the user keeps talking.
-* The accuracy eval uses synthetic scenes plus four public-domain photos; it checks grounding and memory,
-  not broad visual knowledge.
+* The accuracy eval uses synthetic scenes (including a harder set) plus four public-domain photos; it checks
+  grounding, reading, counting and memory, not broad visual knowledge.

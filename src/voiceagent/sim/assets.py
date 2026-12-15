@@ -120,6 +120,43 @@ def render_scene(name: str, w: int = 640, h: int = 480) -> Image.Image:
         d.ellipse([200, 150, 320, 270], fill=(130, 40, 170))
         d.ellipse([320, 150, 440, 270], fill=(130, 40, 170))
         d.polygon([(205, 235), (435, 235), (320, 380)], fill=(130, 40, 170))
+    # ---- harder scenes: small text, analog clock, counting with distractors, relations
+    elif name == "room_note":
+        d.rounded_rectangle([70, 130, 570, 350], 14, fill=(252, 250, 238), outline=(70, 70, 70), width=3)
+        for y, line in ((185, "Team meeting moved to"), (240, "room 214 at 3:15 pm."), (295, "Bring the slides.")):
+            d.text((320, y), line, fill=(30, 30, 30), font=_font(30), anchor="mm")
+    elif name == "clock_730":
+        cx, cy, r = 320, 240, 180
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(250, 250, 250), outline=(30, 30, 30), width=8)
+        for h in range(1, 13):
+            a = 2 * math.pi * h / 12
+            d.text((cx + (r - 38) * math.sin(a), cy - (r - 38) * math.cos(a)), str(h), fill=(20, 20, 20),
+                   font=_font(30), anchor="mm")
+        for pos, length, width in ((7.5, 95, 14), (6.0, 150, 7)):  # hour hand at 7:30, minute hand at :30
+            a = 2 * math.pi * pos / 12
+            d.line([(cx, cy), (cx + length * math.sin(a), cy - length * math.cos(a))], fill=(20, 20, 20), width=width)
+        d.ellipse([cx - 12, cy - 12, cx + 12, cy + 12], fill=(20, 20, 20))
+    elif name == "circles_and_squares":
+        cols = [(215, 40, 40), (40, 90, 210), (30, 160, 70), (240, 190, 20), (150, 60, 180), (250, 130, 30), (30, 170, 180)]
+        spots = [(95, 150), (215, 120), (335, 170), (460, 125), (560, 190), (120, 330), (250, 300), (380, 350),
+                 (500, 320), (580, 400)]
+        kinds = "ccscscccsc"  # 7 circles, 3 squares
+        for i, ((x, y), k) in enumerate(zip(spots, kinds)):
+            c = cols[i % len(cols)]
+            (d.ellipse if k == "c" else d.rectangle)([x - 40, y - 40, x + 40, y + 40], fill=c)
+    elif name == "shapes_row":
+        d.rectangle([70, 170, 210, 310], fill=(35, 70, 210))
+        d.ellipse([250, 170, 390, 310], fill=(240, 200, 20))
+        d.polygon([(500, 165), (580, 310), (420, 310)], fill=(215, 30, 35))
+    elif name == "circle_sizes":
+        d.ellipse([60, 180, 200, 320], fill=(35, 70, 210))      # medium blue
+        d.ellipse([260, 210, 340, 290], fill=(215, 30, 35))     # small red
+        d.ellipse([370, 100, 610, 340], fill=(30, 160, 60))     # large green
+    elif name == "sum_card":
+        d.rounded_rectangle([100, 160, 540, 320], 18, fill=(250, 250, 245), outline=(30, 30, 30), width=5)
+        d.text((320, 240), "38 + 47 = ?", fill=(20, 20, 20), font=_font(72), anchor="mm")
+    elif name == "blank":
+        pass  # background only: the honest answer is that there is nothing written
     elif name.startswith("scene"):  # generic random scenes for the vision benchmark
         rng = np.random.default_rng(seed + 7)
         for _ in range(int(rng.integers(2, 5))):

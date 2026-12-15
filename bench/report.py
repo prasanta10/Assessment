@@ -85,6 +85,27 @@ def section_ttfab(d):
               f"\n- WebSocket RTT under load p50 {d['ws_rtt_ms']['p50']} ms")
 
 
+def section_models(runs):
+    """Side-by-side comparison of every real-VLM TTFAB run (same cases, same client, same agent host)."""
+    rows = []
+    for d in runs:
+        s, acc = d["stats"], d["accuracy"]
+        core = [v for k, v in acc.items() if k != "hard"]
+        hard = acc.get("hard")
+        cell = lambda c, n: f"{c}/{n} ({100 * c / max(1, n):.0f}%)"
+        rows.append([f"`{d['agent']['model'].split('/')[-1]}`", "shared, co-tenant at 100 %" if "shared" in d["label"] else "idle",
+                     d["turns"], fmt(s["ttfab_client_ms"]["p50"]), fmt(s["ttfab_client_ms"]["p95"]),
+                     f"{100 * d['ttfab_under_500ms']:.1f}%", fmt(s["llm_ttft_ms"]["p50"]),
+                     fmt((s.get("cached_tokens") or {}).get("p50")), fmt((s.get("prompt_tokens") or {}).get("p50")),
+                     cell(sum(v["correct"] for v in core), sum(v["n"] for v in core)),
+                     cell(hard["correct"], hard["n"]) if hard else "not run"])
+    return ("## VLM comparison\n\nSame benchmark client, agent host, prompts and cases; only the VLM (and the GPU load) "
+            "differs. The hard set (small text, analog clock, counting with distractors, spatial relations, arithmetic, a "
+            "false premise, a scene that survives only as a caption) was added after the core set saturated.\n\n"
+            + table(rows, ["VLM", "GPU", "turns", "TTFAB p50 ms", "TTFAB p95 ms", "TTFAB < 500 ms", "VLM TTFT p50 ms",
+                           "cached prompt tokens p50", "prompt tokens p50", "accuracy, core set", "accuracy, hard set"]))
+
+
 def section_bargein(d):
     rows = []
     for k, label in [("server_detect_to_cancelled_ms", "VAD detect -> VLM stream + TTS cancelled (server)"),
@@ -107,10 +128,15 @@ def main():
         parts.append(section_vad(d))
     if (d := load("vision")):
         parts.append(section_vision(d))
-    real_first = lambda p: ("mock" in p.stem, p.stem)
-    for p in sorted(RESULTS.glob("ttfab-*.json"), key=real_first):
-        parts.append(section_ttfab(json.loads(p.read_text())))
-    for p in sorted(RESULTS.glob("bargein-*.json"), key=real_first):
+    # headline run first: idle-GPU runs, then shared-GPU runs, then the offline mock
+    order = lambda p: ("mock" in p.stem, "shared" in p.stem, "8b" not in p.stem, p.stem)
+    ttfab = [json.loads(p.read_text()) for p in sorted(RESULTS.glob("ttfab-*.json"), key=order)]
+    real = [d for d in ttfab if d["agent"]["llm"] != "mock"]
+    if len(real) > 1:
+        parts.append(section_models(real))
+    for d in ttfab:
+        parts.append(section_ttfab(d))
+    for p in sorted(RESULTS.glob("bargein-*.json"), key=order):
         parts.append(section_bargein(json.loads(p.read_text())))
     OUT.parent.mkdir(exist_ok=True)
     OUT.write_text("\n\n".join(parts) + "\n")

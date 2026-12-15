@@ -68,7 +68,7 @@ class Settings:
     # ---- VLM ----------------------------------------------------------------
     llm_backend: str = "openai"  # openai (any OpenAI-compatible server) | anthropic | mock
     llm_base_url: str = "http://localhost:8000/v1"  # vLLM / SGLang / Ollama / Gemini / Groq ...
-    llm_model: str = "Qwen/Qwen3.6-35B-A3B-FP8"
+    llm_model: str = "Qwen/Qwen3-VL-8B-Instruct-FP8"  # beat Qwen3.6-35B-A3B on latency and accuracy (REPORT.md)
     llm_api_key_env: str = "VA_LLM_API_KEY"  # name of the env var holding the key
     llm_max_tokens: int = 160
     llm_temperature: float = 0.3

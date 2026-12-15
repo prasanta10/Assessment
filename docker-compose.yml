@@ -1,5 +1,6 @@
 # docker compose up                      -> agent on http://localhost:8080 (VLM settings from .env)
 # docker compose --profile gpu up        -> agent + a vLLM server on the same NVIDIA GPU host
+#   (Qwen3.5/3.6 models: VLLM_MODEL=... VLLM_EXTRA_ARGS="--reasoning-parser qwen3")
 services:
   agent:
     build: .
@@ -21,9 +22,9 @@ services:
     volumes:
       - ~/.cache/huggingface:/root/.cache/huggingface
     command: >
-      --model ${VLLM_MODEL:-Qwen/Qwen3.6-35B-A3B-FP8} --max-model-len 32768
-      --enable-prefix-caching --limit-mm-per-prompt '{"image":4,"video":0}'
-      --reasoning-parser qwen3 --gpu-memory-utilization 0.88
+      --model ${VLLM_MODEL:-Qwen/Qwen3-VL-8B-Instruct-FP8} --max-model-len 32768
+      --enable-prefix-caching --enable-prompt-tokens-details --limit-mm-per-prompt '{"image":4,"video":0}'
+      --gpu-memory-utilization 0.88 ${VLLM_EXTRA_ARGS:-}
     deploy:
       resources:
         reservations:

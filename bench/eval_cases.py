@@ -41,6 +41,22 @@ CASES = [
     Case("temporal-color", "What color was the shape you saw before this one?", [["orange"]],
          [("orange_square", 3.0), ("blue_circle", 1.2)], "temporal"),
     Case("temporal-shape", "What shape did I show you first?", [["heart"]], [("purple_heart", 3.0), ("three_stars", 1.2)], "temporal"),
+    # harder set (added to compare VLM sizes once the core set saturated): small text, an analog
+    # clock, counting with distractors, spatial relations, arithmetic, a false premise, and a scene
+    # that has left the turn's image window and survives only as a caption in the visual timeline
+    Case("hard-small-text", "Which room is the meeting in?", [["214", "two fourteen", "two-fourteen", "two hundred fourteen",
+         "two hundred and fourteen"]], [("room_note", 1.5)], "hard"),
+    Case("hard-clock", "What time does the clock show?", [["7 30", "seven thirty", "seven-thirty", "half past seven"]],
+         [("clock_730", 1.5)], "hard"),
+    Case("hard-count", "How many circles are there?", [["seven", "7"]], [("circles_and_squares", 1.5)], "hard"),
+    Case("hard-spatial", "What is to the left of the yellow circle?", [["blue"], ["square"]], [("shapes_row", 1.5)], "hard"),
+    Case("hard-size", "What color is the biggest circle?", [["green"]], [("circle_sizes", 1.5)], "hard"),
+    Case("hard-math", "What is the answer to the sum on the card?", [["85", "eighty-five", "eighty five"]],
+         [("sum_card", 1.5)], "hard"),
+    Case("hard-false-premise", "What does the writing say?", [["no", "not", "nothing", "don t", "can t", "cannot",
+         "isn t", "doesn t"]], [("blank", 1.5)], "hard"),
+    Case("hard-memory", "What did the sign I showed you earlier say?", [["open"]],
+         [("text_open", 3.0), ("green_triangle", 3.5), ("three_stars", 1.2)], "hard"),
 ]
 
 
