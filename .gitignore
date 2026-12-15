@@ -1,7 +1,6 @@
-# --- secrets: copy .env.example to .env; never commit real keys or hosts -------------
+# --- secrets: local VLM settings and API keys (see README) ---------------------------
 .env
 .env.*
-!.env.example
 
 # --- downloaded by `make setup` (scripts/download_models.py) -------------------------
 models/
@@ -12,9 +11,9 @@ models/
 runs/
 logs/
 *.log
-# `make demo-mock` output (the committed demo video uses the real VLM)
+# demo renderer by-products and `make demo-mock` output (the committed video uses the real VLM)
+docs/*.json
 docs/*-mock.mp4
-docs/*-mock.json
 
 # --- Python / tooling ----------------------------------------------------------------
 .venv/

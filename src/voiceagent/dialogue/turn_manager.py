@@ -15,6 +15,7 @@ assistant's message in the history to what the user actually heard.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -224,6 +225,7 @@ class TurnManager:
             return
         if ev.first:
             r.m.mark("first_audio_sent", ev.t)
+            r.first_audio_sent.set()
         t_first = self.out.first_sent.get(r.turn_id, ev.t)
         played_by = t_first + self.out.samples_sent.get(r.turn_id, 0) / self.tts.sample_rate
         self.playback_until = max(self.playback_until, played_by + 0.25)
@@ -330,6 +332,12 @@ class TurnManager:
 
     async def _track(self, resp: Response) -> None:
         await resp.wait()
+        if resp.spoken and not resp.cancelled:
+            # A short speculative answer can be fully synthesised before its turn is confirmed.
+            # open_gate() then hands the held audio to the outbound writer, which sends it a
+            # moment later; record the turn only once the first packet is out, so its TTFAB exists.
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(resp.first_audio_sent.wait(), timeout=2.0)
         if not resp.cancelled:
             self._finalize(resp, interrupted=False)
 

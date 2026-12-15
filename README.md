@@ -5,6 +5,8 @@ conversation**. Camera frames and microphone audio stream to the server over a s
 detects when you stop talking, asks a vision-language model (VLM) about what it hears and sees, and speaks
 the answer clause by clause. It stops immediately when you interrupt.
 
+![The web client during a session: camera with keyframe memory, the agent's state, the conversation, and live latency telemetry](docs/ui.png)
+
 * **Full technical report:** [REPORT.md](REPORT.md) covers design decisions, trade-offs and measurements.
 * **Every benchmark table:** [docs/RESULTS.md](docs/RESULTS.md), generated from [`results/`](results).
 
@@ -58,26 +60,46 @@ make setup       # Python dependencies + on-device models (~420 MB, downloaded o
 make run-mock    # no GPU or API key needed  ->  open http://localhost:8080
 ```
 
-In Chrome, open http://localhost:8080, press **Start** and allow the camera and microphone.
+In Chrome, open http://localhost:8080, press **Start session** and allow the camera and microphone.
 **Wear headphones:** through laptop speakers the agent hears its own voice and interrupts itself.
 
 The mock VLM only names the dominant colour in view, but everything around it is the real pipeline: VAD,
-speech recognition, vision filtering, speech synthesis and barge-in. For real answers, choose a VLM:
+speech recognition, vision filtering, speech synthesis and barge-in.
 
-```bash
-cp .env.example .env   # uncomment one block and add your key
-make run
+### Connecting a real VLM
+
+Create a file named `.env` in the repository root (it is git-ignored, so keys stay local) and run
+`make run`. Any OpenAI-compatible vision endpoint works with your own key:
+
+```ini
+VA_LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/
+VA_LLM_MODEL=gemini-2.5-flash-lite
+VA_LLM_API_KEY=your-key
+VA_LLM_PREWARM=0          # cache pre-warming only pays off on a self-hosted server
 ```
 
-| VLM option | Settings in `.env` | Notes |
+| Provider | `VA_LLM_BASE_URL` | `VA_LLM_MODEL` (example) |
 |---|---|---|
-| Your API key: Gemini, OpenAI, Groq, OpenRouter | `VA_LLM_BASE_URL`, `VA_LLM_MODEL`, the provider's key | any OpenAI-compatible vision model; Gemini has a free tier |
-| Your API key: Claude | `VA_LLM_BACKEND=anthropic`, `ANTHROPIC_API_KEY` | official Anthropic SDK |
-| Self-hosted vLLM (used for the benchmarks) | `VA_LLM_BASE_URL=http://<gpu-host>:8000/v1`, `VA_LLM_MODEL=Qwen/Qwen3-VL-8B-Instruct-FP8` | launch with [`deploy/vllm/serve.sh`](deploy/vllm/serve.sh) on an NVIDIA GPU with ≥ 24 GB |
-| Local Ollama | `VA_LLM_BASE_URL=http://localhost:11434/v1`, `VA_LLM_MODEL=qwen3-vl:8b` | |
+| Google Gemini (free tier) | `https://generativelanguage.googleapis.com/v1beta/openai/` | `gemini-2.5-flash-lite` |
+| OpenAI | `https://api.openai.com/v1` | `gpt-4o-mini` |
+| Groq | `https://api.groq.com/openai/v1` | `meta-llama/llama-4-scout-17b-16e-instruct` |
+| Ollama (local, no key) | `http://localhost:11434/v1` | `qwen3-vl:8b` |
+| Self-hosted vLLM (benchmarked) | `http://<gpu-host>:8000/v1` | `Qwen/Qwen3-VL-8B-Instruct-FP8` |
 
-Ready-made blocks for each are in [`.env.example`](.env.example). Every setting is documented in
-[`src/voiceagent/config.py`](src/voiceagent/config.py) and can be overridden with a `VA_<FIELD>` variable.
+For the self-hosted model, start the server with [`deploy/vllm/serve.sh`](deploy/vllm/serve.sh) on an
+NVIDIA GPU with at least 24 GB, keep pre-warming on, and add Qwen's sampling settings:
+`VA_LLM_EXTRA_BODY={"top_k": 20, "top_p": 0.8}`.
+
+Claude uses the official Anthropic SDK instead:
+
+```ini
+VA_LLM_BACKEND=anthropic
+ANTHROPIC_API_KEY=your-key
+VA_ANTHROPIC_MODEL=claude-haiku-5-5   # optional: lower latency than the default claude-opus-5-5
+```
+
+Every setting is documented in [`src/voiceagent/config.py`](src/voiceagent/config.py) and can be set as a
+`VA_<FIELD>` variable in `.env` or the environment.
 
 **Docker** works too: `docker compose up --build` runs the agent on :8080 with the VLM from `.env`, and
 `docker compose --profile gpu up --build` also starts vLLM on the same NVIDIA host.
@@ -91,7 +113,9 @@ Things worth trying, each showing one part of the system:
 3. *"Describe everything you can see in detail."* Interrupt halfway: *"Stop. What colour is my shirt?"*
 4. Show one thing, then another: *"What did I show you before this?"*
 
-The side panel shows each turn's time to first audio, VLM and TTS latency, and barge-in cancel time.
+The centre orb shows what the agent is doing (listening, hearing you, thinking, speaking). Each answer is
+tagged with its latency breakdown, and the telemetry panel tracks time to first audio against the 500 ms
+budget, per turn and for the session.
 
 ## Reproduce the results
 
@@ -99,7 +123,7 @@ The side panel shows each turn's time to first audio, VLM and TTS latency, and b
 |---|---|---|---|
 | Demo video, offline | `make demo-mock` | ffmpeg | `docs/demo-simulation-mock.mp4` |
 | Demo video, real VLM | `make demo-video` | a VLM in `.env`, ffmpeg | `docs/demo-simulation.mp4` |
-| Test suite (26 tests, ~1 min) | `make test` | nothing | |
+| Test suite (27 tests, ~1 min) | `make test` | nothing | |
 | Browser client check | `make browser-test` | Chrome, ffmpeg (`CHROME="flatpak run com.google.Chrome"` for Flatpak) | |
 | Phase 1: VAD and endpointing | `make bench-vad` | nothing | `results/vad.json` |
 | Phase 2: visual frame filtering | `make bench-vision` | nothing | `results/vision.json` |

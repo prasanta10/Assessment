@@ -65,6 +65,7 @@ class Response:
         self.task: asyncio.Task | None = None
         self.cancelled = False
         self.error: str | None = None
+        self.first_audio_sent = asyncio.Event()  # set by the turn manager when the first packet leaves
 
     # ---- lifecycle ------------------------------------------------------------------
     def start(self) -> Response:

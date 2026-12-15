@@ -8,12 +8,14 @@ reply, keyframes, and that agent audio was pushed into the playback worklet.
 
     uv run python scripts/browser_e2e.py                         # spawns a mock-VLM agent
     uv run python scripts/browser_e2e.py --chrome "flatpak run com.google.Chrome"
+    uv run python scripts/browser_e2e.py --llm openai --screenshot docs/ui.png   # real VLM from .env
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
 import json
 import os
 import shlex
@@ -58,7 +60,8 @@ def make_media(d: Path, bargein: bool = False) -> tuple[Path, Path]:
     return wav, y4m
 
 
-async def cdp(app_url: str, http_port: int, seconds: float, bargein: bool = False) -> dict:
+async def cdp(app_url: str, http_port: int, seconds: float, bargein: bool = False,
+              screenshot: str | None = None, size: tuple[int, int] = (1600, 900)) -> dict:
     targets = json.load(urllib.request.urlopen(f"http://127.0.0.1:{http_port}/json"))
     page = next(t for t in targets if t["type"] == "page")
     msgs, console = 0, []
@@ -80,6 +83,7 @@ async def cdp(app_url: str, http_port: int, seconds: float, bargein: bool = Fals
             return r.get("result", {}).get("value")
 
         await call("Runtime.enable")
+        await call("Emulation.setDeviceMetricsOverride", width=size[0], height=size[1], deviceScaleFactor=1, mobile=False)
         await call("Page.navigate", url=app_url)
         for _ in range(100):
             if await js("location.href.startsWith('http') && document.readyState === 'complete'"):
@@ -107,6 +111,10 @@ async def cdp(app_url: str, http_port: int, seconds: float, bargein: bool = Fals
                 await asyncio.sleep(3)
                 state = await js("({log: document.getElementById('log').innerText, keyframes: document.querySelectorAll('#keyframes figure').length, ttfab: document.getElementById('last-ttfab').textContent, stats: document.getElementById('stats').innerText, sentAudio: S.seqA, sentVideo: S.seqV, capRate: S.capCtx.sampleRate, playRate: S.playCtx.sampleRate})")
                 break
+        if screenshot:
+            shot = await call("Page.captureScreenshot", format="png")
+            Path(screenshot).write_bytes(base64.b64decode(shot["data"]))
+            print(f"screenshot saved to {screenshot}")
     errors = [c for c in console if c.get("method") == "Runtime.exceptionThrown"
               or c["params"].get("type") == "error"]
     return {"state": state, "errors": [json.dumps(e["params"])[:300] for e in errors]}
@@ -142,7 +150,8 @@ async def main_async(args):
                         break
                     except OSError:
                         time.sleep(0.5)
-                res = await cdp(f"{http}/", port, args.seconds, args.bargein)
+                size = tuple(int(x) for x in args.size.lower().split("x"))
+                res = await cdp(f"{http}/", port, args.seconds, args.bargein, args.screenshot, size)
             finally:
                 try:  # the flatpak/bwrap wrapper does not forward SIGTERM: ask Chrome itself to exit
                     ver = json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/json/version", timeout=2))
@@ -176,6 +185,8 @@ def main():
     ap.add_argument("--seconds", type=float, default=40)
     ap.add_argument("--tmp", default=None, help="directory for the fake media (must be readable by Chrome)")
     ap.add_argument("--bargein", action="store_true", help="also interrupt the agent mid-answer and report the worklet flush time")
+    ap.add_argument("--screenshot", help="save a PNG of the page at the end of the run")
+    ap.add_argument("--size", default="1600x900", help="viewport for the run, WIDTHxHEIGHT")
     sys.exit(asyncio.run(main_async(ap.parse_args())))
 
 

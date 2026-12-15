@@ -1,5 +1,7 @@
 """Fast unit tests: no models, no network."""
 
+import asyncio
+
 import numpy as np
 import pytest
 
@@ -210,3 +212,36 @@ async def test_vision_reset_discards_inflight_state():
     task.cancel()
     # only the post-reset scene is remembered
     assert len(vp.keyframes) == 1 and vp.keyframes[0].t > 0
+
+
+async def test_turn_is_recorded_after_released_audio_is_sent():
+    """A speculative answer can finish before its turn is confirmed. Its held audio leaves the
+    outbound writer only after open_gate(), so the turn must be recorded after that first packet
+    (otherwise its TTFAB is missing)."""
+    from voiceagent.dialogue.turn_manager import TurnManager
+
+    order = []
+
+    class Resp:
+        spoken = [("Red.", 4000)]
+        cancelled = False
+        first_audio_sent = asyncio.Event()
+
+        async def wait(self):
+            return None
+
+    class Manager:
+        def _finalize(self, resp, interrupted):
+            order.append("recorded")
+
+    resp = Resp()
+
+    async def outbound_sends_first_packet():
+        await asyncio.sleep(0.05)
+        order.append("first packet sent")
+        resp.first_audio_sent.set()
+
+    sender = asyncio.create_task(outbound_sends_first_packet())
+    await TurnManager._track(Manager(), resp)
+    await sender
+    assert order == ["first packet sent", "recorded"]

@@ -358,8 +358,8 @@ served with MTP speculative decoding at 55 % of GPU memory.
 - **It is not more accurate.** It answered "six circles" for seven in all three runs, and matched the 8 B
   model everywhere else.
 - **Verdict:** on this workload model size is not the bottleneck; first-token latency is, and it depends on
-  prefix-cache reuse. The 8 B model stays the default. The larger model remains a one-line change (see
-  `.env.example`).
+  prefix-cache reuse. The 8 B model stays the default. The larger model remains a one-line change
+  (`VA_LLM_MODEL`, see the README).
 
 ## 6. Phase 4: Interruption handling (barge-in)
 
@@ -422,9 +422,10 @@ Adding it up, playback stops about **72 ms after the user's first syllable**, we
   - OpenAI-compatible: vLLM, SGLang, Ollama, Gemini, Groq, OpenAI;
   - Anthropic: official SDK, effort control, server-side refusal fallback;
   - mock: deterministic and offline.
-* **Tests (`make test`, 26 tests):**
+* **Tests (`make test`, 27 tests):**
   - unit tests: endpointer transitions, chunker, transcript clean-up, prompt and context bounds, the frame
-    filter under pans, lighting drift and noise;
+    filter under pans, lighting drift and noise, and a turn whose speculative answer finished before
+    the endpoint still being timed;
   - **end-to-end over a real WebSocket with the real VAD, ASR and TTS models:** visual turn with
     speculation, barge-in (cancel under 150 ms and no late packets), mid-sentence hesitation, reconnect
     and resume, bursty network;
@@ -437,8 +438,8 @@ Adding it up, playback stops about **72 ms after the user's first syllable**, we
   `docs/RESULTS.md` by `make report`. A scripted simulation session is rendered to MP4 by
   `make demo-video`, or fully offline with the mock VLM by `make demo-mock`.
 * **Setup:** `make setup` (uv plus model download), `make run`, Docker and Compose (with an optional vLLM
-  GPU profile), `deploy/vllm/serve.sh` for the GPU server, and `.env.example` with presets for every
-  provider.
+  GPU profile), `deploy/vllm/serve.sh` for the GPU server, and copy-paste `.env` settings for every
+  provider in the README.
 * **Clean-machine check:** GitHub Actions CI runs `make setup`, `make lint` (ruff) and `make test` on a fresh
   Ubuntu runner for every push. The same steps were run in a clean container limited to 2 CPU cores.
 
